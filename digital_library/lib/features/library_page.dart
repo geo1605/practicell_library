@@ -1550,47 +1550,6 @@ class _LibraryPageState extends State<LibraryPage> {
             ],
           ),
         ),
-        const SizedBox(height: 14),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: LibraryPalette.surface,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: LibraryPalette.border),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Conexión con la API',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: LibraryPalette.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'API_URL: ${widget.api.baseUrl}',
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  color: LibraryPalette.textMuted,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                widget.api.isAuthenticated
-                    ? 'Token Bearer activo en memoria'
-                    : 'Sin token en memoria',
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  color: LibraryPalette.secondarySage,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        ),
         const SizedBox(height: 16),
         FilledButton.icon(
           key: const Key('logout_button'),
