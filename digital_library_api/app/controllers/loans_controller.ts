@@ -68,4 +68,21 @@ export default class LoansController {
   async returnBook(ctx: HttpContext) {
     return this.changeStatus(ctx, 'returned')
   }
+  async dashboard(ctx: HttpContext) {
+    if (!(await isAdmin(ctx))) {
+      return ctx.response.forbidden({ message: 'Administrator required' })
+    }
+
+    const [books, users, statuses] = await Promise.all([
+      db.from('books').count('* as total').first(),
+      db.from('users').count('* as total').first(),
+      db.from('loans').select('status').count('* as total').groupBy('status'),
+    ])
+
+    return {
+      books: Number(books?.total),
+      users: Number(users?.total),
+      loans: statuses,
+    }
+  }
 }
