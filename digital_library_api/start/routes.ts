@@ -32,7 +32,13 @@ router
   .group(() => {
     router.post('/auth/logout', [AuthController, 'logout'])
     router.get('/external-books/search', [ExternalBooksController, 'search'])
-    router.post('/external-books/import', [ExternalBooksController, 'import'])
+
+    // Admin-only routes verified against MySQL on every request
+    router
+      .group(() => {
+        router.post('/external-books/import', [ExternalBooksController, 'import'])
+      })
+      .use(middleware.admin())
   })
   .prefix('/api')
   .use(middleware.auth())
