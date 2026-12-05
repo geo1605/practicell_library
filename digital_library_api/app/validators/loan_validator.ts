@@ -1,7 +1,7 @@
 import vine from '@vinejs/vine'
 
-export const createLoanValidator = vine.compile(
+export const loanValidator = vine.compile(
   vine.object({
-    bookId: vine.number().withoutDecimals().positive(),
+    bookId: vine.number().withoutDecimals().min(1),
   })
 )
