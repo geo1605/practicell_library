@@ -98,11 +98,462 @@ ThemeData buildLibraryTheme() {
 
 enum _CatalogFilter { all, available, openLibrary }
 
+/// Pantalla de bienvenida, inicio de sesión y registro estilo Readly.
+class AuthPage extends StatefulWidget {
+  final ApiClient api;
+  final MockLibraryStore store;
+  final ValueChanged<LibraryUser> onAuthenticated;
+
+  const AuthPage({
+    super.key,
+    required this.api,
+    required this.store,
+    required this.onAuthenticated,
+  });
+
+  @override
+  State<AuthPage> createState() => _AuthPageState();
+}
+
+class _AuthPageState extends State<AuthPage> {
+  final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _emailController = TextEditingController();
+  final TextEditingController _passwordController = TextEditingController();
+
+  bool _isRegister = false;
+  bool _obscurePassword = true;
+  String? _errorMessage;
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _emailController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    setState(() => _errorMessage = null);
+    try {
+      final user = _isRegister
+          ? widget.store.register(
+              fullName: _nameController.text,
+              email: _emailController.text,
+              password: _passwordController.text,
+            )
+          : widget.store.login(
+              email: _emailController.text,
+              password: _passwordController.text,
+            );
+      widget.api.setToken(
+        'mock_${user.role.name}_${user.id}_${DateTime.now().millisecondsSinceEpoch}',
+      );
+      widget.onAuthenticated(user);
+    } on ApiException catch (e) {
+      setState(() => _errorMessage = e.message);
+    }
+  }
+
+  void _quickLogin({required String email, required String password}) {
+    setState(() {
+      _isRegister = false;
+      _errorMessage = null;
+      _emailController.text = email;
+      _passwordController.text = password;
+    });
+    _submit();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final previewBooks = widget.store.books.take(3).toList();
+
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(22, 20, 22, 28),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  _buildHeroStack(previewBooks),
+                  const SizedBox(height: 18),
+                  RichText(
+                    textAlign: TextAlign.center,
+                    text: const TextSpan(
+                      style: TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.7,
+                        height: 1.1,
+                      ),
+                      children: [
+                        TextSpan(
+                          text: 'Digital Library\n',
+                          style: TextStyle(color: LibraryPalette.primaryDark),
+                        ),
+                        TextSpan(
+                          text: 'Management System',
+                          style: TextStyle(color: LibraryPalette.secondarySage),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Explora el catálogo local, busca en Open Library y gestiona tus préstamos.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      color: LibraryPalette.textMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 22),
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: LibraryPalette.surface,
+                      borderRadius: BorderRadius.circular(26),
+                      border: Border.all(color: LibraryPalette.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _buildModeToggle(),
+                        const SizedBox(height: 16),
+                        if (_errorMessage != null) ...[
+                          _ErrorBanner(
+                            message: _errorMessage!,
+                            onDismiss: () =>
+                                setState(() => _errorMessage = null),
+                          ),
+                          const SizedBox(height: 14),
+                        ],
+                        if (_isRegister) ...[
+                          TextField(
+                            key: const Key('auth_name_field'),
+                            controller: _nameController,
+                            textInputAction: TextInputAction.next,
+                            decoration: const InputDecoration(
+                              hintText: 'Nombre completo',
+                              prefixIcon: Icon(
+                                Icons.person_outline_rounded,
+                                color: LibraryPalette.primaryDark,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                        TextField(
+                          key: const Key('auth_email_field'),
+                          controller: _emailController,
+                          keyboardType: TextInputType.emailAddress,
+                          textInputAction: TextInputAction.next,
+                          decoration: const InputDecoration(
+                            hintText: 'Correo electrónico',
+                            prefixIcon: Icon(
+                              Icons.mail_outline_rounded,
+                              color: LibraryPalette.primaryDark,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          key: const Key('auth_password_field'),
+                          controller: _passwordController,
+                          obscureText: _obscurePassword,
+                          onSubmitted: (_) => _submit(),
+                          decoration: InputDecoration(
+                            hintText: 'Contraseña',
+                            prefixIcon: const Icon(
+                              Icons.lock_outline_rounded,
+                              color: LibraryPalette.primaryDark,
+                            ),
+                            suffixIcon: IconButton(
+                              onPressed: () => setState(
+                                () => _obscurePassword = !_obscurePassword,
+                              ),
+                              icon: Icon(
+                                _obscurePassword
+                                    ? Icons.visibility_off_outlined
+                                    : Icons.visibility_outlined,
+                                size: 20,
+                                color: LibraryPalette.textMuted,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                        FilledButton(
+                          key: const Key('auth_submit_button'),
+                          onPressed: _submit,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(_isRegister ? 'Crear cuenta' : 'Continuar'),
+                              const SizedBox(width: 6),
+                              const Icon(Icons.chevron_right_rounded, size: 20),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  const Text(
+                    'Acceso rápido con cuentas demo',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: LibraryPalette.textMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      OutlinedButton.icon(
+                        key: const Key('demo_student_button'),
+                        onPressed: () => _quickLogin(
+                          email: 'student@library.test',
+                          password: 'DemoStudent123!',
+                        ),
+                        icon: const Icon(Icons.school_outlined, size: 17),
+                        label: const Text('Entrar como Estudiante'),
+                      ),
+                      OutlinedButton.icon(
+                        key: const Key('demo_admin_button'),
+                        onPressed: () => _quickLogin(
+                          email: 'admin@library.test',
+                          password: 'DemoAdmin123!',
+                        ),
+                        icon: const Icon(
+                          Icons.admin_panel_settings_outlined,
+                          size: 17,
+                        ),
+                        label: const Text('Entrar como Administrador'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeroStack(List<LibraryBook> books) {
+    return Container(
+      height: 158,
+      width: double.infinity,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(28),
+        gradient: RadialGradient(
+          center: Alignment.center,
+          radius: 0.9,
+          colors: [
+            LibraryPalette.secondarySage.withValues(alpha: 0.28),
+            LibraryPalette.softMint.withValues(alpha: 0.45),
+            LibraryPalette.background,
+          ],
+        ),
+      ),
+      child: Center(
+        child: SizedBox(
+          width: 210,
+          height: 132,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              if (books.length > 1)
+                Positioned(
+                  left: 14,
+                  top: 18,
+                  child: Transform.rotate(
+                    angle: -0.14,
+                    child: SizedBox(
+                      width: 78,
+                      height: 106,
+                      child: BookCoverArt(
+                        title: books[1].title,
+                        author: books[1].author,
+                        coverUrl: books[1].coverUrl,
+                      ),
+                    ),
+                  ),
+                ),
+              if (books.length > 2)
+                Positioned(
+                  right: 14,
+                  top: 18,
+                  child: Transform.rotate(
+                    angle: 0.14,
+                    child: SizedBox(
+                      width: 78,
+                      height: 106,
+                      child: BookCoverArt(
+                        title: books[2].title,
+                        author: books[2].author,
+                        coverUrl: books[2].coverUrl,
+                      ),
+                    ),
+                  ),
+                ),
+              if (books.isNotEmpty)
+                Positioned(
+                  top: 6,
+                  child: SizedBox(
+                    width: 88,
+                    height: 120,
+                    child: BookCoverArt(
+                      title: books[0].title,
+                      author: books[0].author,
+                      coverUrl: books[0].coverUrl,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildModeToggle() {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: LibraryPalette.background,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: LibraryPalette.border),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _SegmentButton(
+              label: 'Iniciar sesión',
+              selected: !_isRegister,
+              onTap: () => setState(() {
+                _isRegister = false;
+                _errorMessage = null;
+              }),
+            ),
+          ),
+          Expanded(
+            child: _SegmentButton(
+              label: 'Crear cuenta',
+              selected: _isRegister,
+              onTap: () => setState(() {
+                _isRegister = true;
+                _errorMessage = null;
+              }),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SegmentButton extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _SegmentButton({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(999),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: BoxDecoration(
+          color: selected ? LibraryPalette.primaryDark : Colors.transparent,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(
+          label,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: selected ? Colors.white : LibraryPalette.textMuted,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ErrorBanner extends StatelessWidget {
+  final String message;
+  final VoidCallback? onDismiss;
+
+  const _ErrorBanner({required this.message, this.onDismiss});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: LibraryPalette.errorBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: LibraryPalette.errorText.withValues(alpha: 0.28),
+        ),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.error_outline_rounded,
+            color: LibraryPalette.errorText,
+            size: 18,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: const TextStyle(
+                color: LibraryPalette.errorText,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          if (onDismiss != null)
+            InkWell(
+              onTap: onDismiss,
+              child: const Icon(
+                Icons.close_rounded,
+                size: 16,
+                color: LibraryPalette.errorText,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class LibraryPage extends StatefulWidget {
   final ApiClient api;
   final MockLibraryStore store;
   final LibraryUser? currentUser;
   final VoidCallback? onLogout;
+  final ValueChanged<LibraryUser>? onSwitchUser;
 
   const LibraryPage({
     super.key,
@@ -110,6 +561,7 @@ class LibraryPage extends StatefulWidget {
     required this.store,
     this.currentUser,
     this.onLogout,
+    this.onSwitchUser,
   });
 
   @override
@@ -120,6 +572,10 @@ class _LibraryPageState extends State<LibraryPage> {
   final TextEditingController _searchController = TextEditingController();
   _CatalogFilter _filter = _CatalogFilter.all;
   String _searchQuery = '';
+  int _tabIndex = 0;
+
+  LibraryUser get _activeUser =>
+      widget.currentUser ?? widget.store.users[1];
 
   @override
   void dispose() {
@@ -294,39 +750,305 @@ class _LibraryPageState extends State<LibraryPage> {
 
   @override
   Widget build(BuildContext context) {
-    final localBooks = _filteredLocalBooks;
-    final externalBooks = _filteredExternalBooks;
-
     return Scaffold(
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 480),
-            child: CustomScrollView(
-              slivers: [
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _buildHeader(),
-                        const SizedBox(height: 16),
-                        _buildSearchBar(),
-                        const SizedBox(height: 18),
-                        _buildShelfCarousel(),
-                        const SizedBox(height: 18),
-                        _buildFilterChips(),
-                        const SizedBox(height: 16),
-                      ],
-                    ),
+            child: switch (_tabIndex) {
+              0 => _buildCatalogTab(),
+              1 => _buildLoansTab(),
+              _ => _buildAccountTab(),
+            },
+          ),
+        ),
+      ),
+      bottomNavigationBar: _buildFloatingBottomNav(),
+    );
+  }
+
+  Widget _buildCatalogTab() {
+    final localBooks = _filteredLocalBooks;
+    final externalBooks = _filteredExternalBooks;
+
+    return CustomScrollView(
+      slivers: [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildHeader(),
+                const SizedBox(height: 16),
+                _buildSearchBar(),
+                const SizedBox(height: 18),
+                _buildShelfCarousel(),
+                const SizedBox(height: 18),
+                _buildFilterChips(),
+                const SizedBox(height: 16),
+              ],
+            ),
+          ),
+        ),
+        if (_filter == _CatalogFilter.openLibrary)
+          _buildOpenLibraryList(externalBooks)
+        else
+          _buildLocalBooksGrid(localBooks),
+        const SliverToBoxAdapter(child: SizedBox(height: 28)),
+      ],
+    );
+  }
+
+  Widget _buildLoansTab() {
+    final user = _activeUser;
+    final loans = user.role == UserRole.admin
+        ? widget.store.loans
+        : widget.store.loansForUser(user.id);
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+      children: [
+        Text(
+          user.role == UserRole.admin ? 'Todos los préstamos' : 'Mis préstamos',
+          style: const TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.w800,
+            color: LibraryPalette.primaryDark,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          user.role == UserRole.admin
+              ? 'Vista previa de solicitudes registradas en el sistema.'
+              : 'Historial de tus solicitudes y préstamos activos.',
+          style: const TextStyle(
+            fontSize: 13,
+            color: LibraryPalette.textMuted,
+          ),
+        ),
+        const SizedBox(height: 16),
+        if (loans.isEmpty)
+          const _EmptyStateCard(
+            icon: Icons.bookmark_border_rounded,
+            title: 'Aún no tienes préstamos',
+            subtitle: 'Explora el catálogo para solicitar tu primer libro.',
+          )
+        else
+          for (final loan in loans) ...[
+            _LoanSummaryCard(
+              loan: loan,
+              book: widget.store.findBookById(loan.bookId),
+              borrower: widget.store.findUserById(loan.userId),
+              showBorrower: user.role == UserRole.admin,
+            ),
+            const SizedBox(height: 12),
+          ],
+      ],
+    );
+  }
+
+  Widget _buildAccountTab() {
+    final user = _activeUser;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+      children: [
+        const Text(
+          'Tu Cuenta',
+          style: TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.w800,
+            color: LibraryPalette.primaryDark,
+          ),
+        ),
+        const SizedBox(height: 16),
+        Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: LibraryPalette.surface,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: LibraryPalette.border),
+          ),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 28,
+                backgroundColor: LibraryPalette.primaryDark,
+                child: Text(
+                  user.initials,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 18,
                   ),
                 ),
-                if (_filter == _CatalogFilter.openLibrary)
-                  _buildOpenLibraryList(externalBooks)
-                else
-                  _buildLocalBooksGrid(localBooks),
-                const SliverToBoxAdapter(child: SizedBox(height: 28)),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      user.fullName,
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                        color: LibraryPalette.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      user.email,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: LibraryPalette.textMuted,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: LibraryPalette.softMint,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        user.roleLabel,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: LibraryPalette.primaryDark,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: LibraryPalette.surface,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: LibraryPalette.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Cliente HTTP (en memoria)',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: LibraryPalette.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'API_URL: ${widget.api.baseUrl}',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  color: LibraryPalette.textMuted,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                widget.api.isAuthenticated
+                    ? 'Token activo en memoria (modo diseño offline)'
+                    : 'Sin token en memoria',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  color: LibraryPalette.secondarySage,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (widget.onSwitchUser != null) ...[
+          const SizedBox(height: 14),
+          OutlinedButton.icon(
+            onPressed: () {
+              final nextRole = user.role == UserRole.admin
+                  ? UserRole.student
+                  : UserRole.admin;
+              final nextUser = widget.store.users.firstWhere(
+                (u) => u.role == nextRole,
+              );
+              widget.onSwitchUser!(nextUser);
+            },
+            icon: const Icon(Icons.swap_horiz_rounded),
+            label: Text(
+              user.role == UserRole.admin
+                  ? 'Cambiar vista a Estudiante'
+                  : 'Cambiar vista a Administrador',
+            ),
+          ),
+        ],
+        if (widget.onLogout != null) ...[
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            key: const Key('logout_button'),
+            onPressed: widget.onLogout,
+            icon: const Icon(Icons.logout_rounded),
+            label: const Text('Cerrar sesión'),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildFloatingBottomNav() {
+    return SafeArea(
+      top: false,
+      child: Center(
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Container(
+            margin: const EdgeInsets.fromLTRB(20, 6, 20, 12),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: LibraryPalette.surface,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: LibraryPalette.border),
+              boxShadow: [
+                BoxShadow(
+                  color: LibraryPalette.primaryDark.withValues(alpha: 0.08),
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                _NavPillItem(
+                  key: const Key('nav_catalog'),
+                  icon: Icons.home_rounded,
+                  label: 'Catálogo',
+                  selected: _tabIndex == 0,
+                  onTap: () => setState(() => _tabIndex = 0),
+                ),
+                _NavPillItem(
+                  key: const Key('nav_loans'),
+                  icon: Icons.bookmark_rounded,
+                  label: 'Préstamos',
+                  selected: _tabIndex == 1,
+                  onTap: () => setState(() => _tabIndex = 1),
+                ),
+                _NavPillItem(
+                  key: const Key('nav_account'),
+                  icon: Icons.person_rounded,
+                  label: 'Cuenta',
+                  selected: _tabIndex == 2,
+                  onTap: () => setState(() => _tabIndex = 2),
+                ),
               ],
             ),
           ),
@@ -1044,40 +1766,238 @@ class _FallbackBookCover extends StatelessWidget {
                 size: 16,
               ),
             )
-          : Column(
+          : LayoutBuilder(
+              builder: (context, constraints) {
+                final tight = constraints.maxHeight < 115;
+                return Padding(
+                  padding: EdgeInsets.all(tight ? 6 : 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.auto_stories_rounded,
+                        color: Colors.white70,
+                        size: tight ? 15 : 20,
+                      ),
+                      const Spacer(),
+                      Flexible(
+                        child: Text(
+                          title,
+                          maxLines: tight ? 2 : 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: tight ? 10.5 : 13,
+                            fontWeight: FontWeight.w800,
+                            height: 1.15,
+                          ),
+                        ),
+                      ),
+                      if (author.isNotEmpty && !tight) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          author,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 10,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              },
+            ),
+    );
+  }
+}
+
+class _NavPillItem extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _NavPillItem({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(999),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? LibraryPalette.primaryDark : Colors.transparent,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 19,
+              color: selected ? Colors.white : LibraryPalette.textMuted,
+            ),
+            if (selected) ...[
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LoanSummaryCard extends StatelessWidget {
+  final LibraryLoan loan;
+  final LibraryBook? book;
+  final LibraryUser? borrower;
+  final bool showBorrower;
+
+  const _LoanSummaryCard({
+    required this.loan,
+    required this.book,
+    required this.borrower,
+    required this.showBorrower,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: LibraryPalette.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: LibraryPalette.border),
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 52,
+            height: 74,
+            child: BookCoverArt(
+              title: book?.title ?? 'Libro #${loan.bookId}',
+              author: book?.author ?? '',
+              coverUrl: book?.coverUrl,
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(
-                  Icons.auto_stories_rounded,
-                  color: Colors.white70,
-                  size: 20,
-                ),
-                const Spacer(),
+                _LoanStatusChip(status: loan.status),
+                const SizedBox(height: 6),
                 Text(
-                  title,
-                  maxLines: 3,
+                  book?.title ?? 'Libro #${loan.bookId}',
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    height: 1.15,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
+                    color: LibraryPalette.textPrimary,
                   ),
                 ),
-                if (author.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  showBorrower && borrower != null
+                      ? '${borrower!.fullName} · ${borrower!.email}'
+                      : (book?.author ?? ''),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: LibraryPalette.textMuted,
+                  ),
+                ),
+                if (loan.dueAt != null) ...[
                   const SizedBox(height: 4),
                   Text(
-                    author,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    'Entrega: ${_formatShortDate(loan.dueAt!)}',
                     style: const TextStyle(
-                      color: Colors.white70,
-                      fontSize: 10,
+                      fontSize: 11.5,
+                      color: LibraryPalette.textMuted,
                     ),
                   ),
                 ],
               ],
             ),
+          ),
+        ],
+      ),
     );
   }
+}
+
+class _LoanStatusChip extends StatelessWidget {
+  final LoanStatus status;
+
+  const _LoanStatusChip({required this.status});
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, bg, fg) = switch (status) {
+      LoanStatus.pending => (
+        'Pendiente',
+        LibraryPalette.warningBg,
+        LibraryPalette.warningText,
+      ),
+      LoanStatus.approved => (
+        'Aprobado',
+        LibraryPalette.softMint,
+        LibraryPalette.primaryDark,
+      ),
+      LoanStatus.rejected => (
+        'Rechazado',
+        LibraryPalette.errorBg,
+        LibraryPalette.errorText,
+      ),
+      LoanStatus.returned => (
+        'Devuelto',
+        LibraryPalette.background,
+        LibraryPalette.textMuted,
+      ),
+    };
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: fg.withValues(alpha: 0.25)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          color: fg,
+        ),
+      ),
+    );
+  }
+}
+
+String _formatShortDate(DateTime date) {
+  final day = date.day.toString().padLeft(2, '0');
+  final month = date.month.toString().padLeft(2, '0');
+  return '$day/$month/${date.year}';
 }

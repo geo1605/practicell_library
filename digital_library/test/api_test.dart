@@ -69,21 +69,41 @@ void main() {
     });
   });
 
-  group('Catalog UI', () {
-    testWidgets('renders catalog header, books and filters by search query', (
+  group('Auth & Catalog UI', () {
+    testWidgets('supports login/register toggle, demo login, search and logout', (
       WidgetTester tester,
     ) async {
-      await tester.pumpWidget(const DigitalLibraryApp());
+      final api = ApiClient();
+      await tester.pumpWidget(DigitalLibraryApp(api: api));
 
+      expect(find.text('Iniciar sesión'), findsOneWidget);
+      expect(find.text('Crear cuenta'), findsOneWidget);
+
+      await tester.tap(find.text('Crear cuenta'));
+      await tester.pump();
+      expect(find.byKey(const Key('auth_name_field')), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const Key('demo_student_button')));
+      await tester.tap(find.byKey(const Key('demo_student_button')));
+      await tester.pumpAndSettle();
+
+      expect(api.isAuthenticated, isTrue);
       expect(find.text('Tu Biblioteca'), findsOneWidget);
       expect(find.text('Atomic Habits'), findsWidgets);
-      expect(find.text('Clean Architecture'), findsWidgets);
 
       await tester.enterText(find.byType(TextField), 'Hobbit');
       await tester.pump();
-
       expect(find.text('The Hobbit'), findsWidgets);
       expect(find.text('Atomic Habits'), findsNothing);
+
+      await tester.tap(find.byKey(const Key('nav_account')));
+      await tester.pumpAndSettle();
+      expect(find.text('Demo Student'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('logout_button')));
+      await tester.pumpAndSettle();
+      expect(api.isAuthenticated, isFalse);
+      expect(find.byKey(const Key('auth_submit_button')), findsOneWidget);
     });
   });
 }
