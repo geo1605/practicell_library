@@ -1,9 +1,11 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import db from '@adonisjs/lucid/services/db'
 import LoanService, { LibraryError } from '#services/loan_service'
+import LibraryQueries from '../queries/library_queries.js'
 import { loanValidator } from '#validators/loan_validator'
 
 const loanService = new LoanService()
+const queries = new LibraryQueries()
 
 async function isAdmin(ctx: HttpContext) {
   const user = await db.from('users').where('id', ctx.auth.user!.id).first()
@@ -27,6 +29,17 @@ export default class LoansController {
       }
       throw error
     }
+  }
+
+  async history({ auth }: HttpContext) {
+    return queries.loans(auth.user!.id)
+  }
+
+  async loans(ctx: HttpContext) {
+    if (!(await isAdmin(ctx))) {
+      return ctx.response.forbidden({ message: 'Administrator required' })
+    }
+    return queries.loans()
   }
 
   private async changeStatus(ctx: HttpContext, target: 'approved' | 'rejected' | 'returned') {
