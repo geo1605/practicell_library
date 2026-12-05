@@ -1,6 +1,11 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:http/http.dart' as http;
 
-/// Excepción controlada para respuestas HTTP o validaciones de dominio.
+/// Excepción controlada para respuestas HTTP o errores de red.
 class ApiException implements Exception {
   final int statusCode;
   final String message;
@@ -13,18 +18,30 @@ class ApiException implements Exception {
 
 /// Cliente HTTP con token en memoria y URL base configurable por entorno.
 class ApiClient {
-  static const String defaultBaseUrl = String.fromEnvironment(
-    'API_URL',
-    defaultValue: 'http://localhost:3333',
-  );
+  static const String _envApiUrl = String.fromEnvironment('API_URL');
+  static const Duration _timeout = Duration(seconds: 10);
+
+  static String get defaultBaseUrl {
+    if (_envApiUrl.isNotEmpty) {
+      return _envApiUrl;
+    }
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      return 'http://10.0.2.2:3333';
+    }
+    return 'http://localhost:3333';
+  }
 
   final String baseUrl;
   final http.Client client;
   String? _token;
 
   ApiClient({String? baseUrl, http.Client? client})
-    : baseUrl = (baseUrl ?? defaultBaseUrl).replaceAll(RegExp(r'/+$'), ''),
+    : baseUrl = _normalizeBaseUrl(baseUrl ?? defaultBaseUrl),
       client = client ?? http.Client();
+
+  static String _normalizeBaseUrl(String raw) {
+    return raw.trim().replaceAll(RegExp(r'/+$'), '');
+  }
 
   String? get token => _token;
 
@@ -60,34 +77,409 @@ class ApiClient {
   }
 
   static String friendlyError(int statusCode, [String? serverMessage]) {
-    final detail = serverMessage?.trim();
+    final detail = _translateServerDetail(serverMessage?.trim());
     switch (statusCode) {
       case 400:
-        return detail != null && detail.isNotEmpty
-            ? detail
-            : 'La solicitud contiene datos inválidos.';
+        return detail ?? 'La solicitud contiene datos inválidos.';
       case 401:
-        return 'Tu sesión expiró o las credenciales no son válidas.';
+        return detail ?? 'Tu sesión expiró o las credenciales no son válidas.';
       case 403:
-        return 'No tienes permisos para realizar esta acción.';
+        return detail ?? 'No tienes permisos para realizar esta acción.';
       case 404:
-        return 'No encontramos el recurso solicitado.';
+        return detail ?? 'No encontramos el recurso solicitado.';
       case 409:
-        return detail != null && detail.isNotEmpty
-            ? detail
-            : 'Conflicto: la operación ya existe o no hay copias disponibles.';
+        return detail ??
+            'Conflicto: la operación ya existe o no hay copias disponibles.';
       case 422:
-        return detail != null && detail.isNotEmpty
-            ? detail
-            : 'Revisa los campos ingresados e inténtalo de nuevo.';
+        return detail ?? 'Revisa los campos ingresados e inténtalo de nuevo.';
+      case 502:
       case 503:
-        return 'El proveedor externo de libros no está disponible en este momento.';
+        return detail ??
+            'El proveedor externo de libros no está disponible en este momento.';
       default:
-        if (detail != null && detail.isNotEmpty) {
-          return detail;
-        }
-        return 'Ocurrió un error inesperado (código $statusCode).';
+        return detail ?? 'Ocurrió un error inesperado (código $statusCode).';
     }
+  }
+
+  static String? _translateServerDetail(String? detail) {
+    if (detail == null || detail.isEmpty) return null;
+    switch (detail) {
+      case 'Active request already exists':
+        return 'Ya tienes una solicitud o préstamo activo para este libro.';
+      case 'No copies available':
+        return 'No hay copias disponibles en este momento.';
+      case 'Book not found':
+        return 'Libro no encontrado.';
+      case 'Loan not found':
+        return 'Préstamo no encontrado.';
+      case 'Invalid loan transition':
+        return 'Esta transición de préstamo no es válida.';
+      case 'Student required':
+        return 'Solo los estudiantes pueden solicitar préstamos.';
+      case 'Administrator required':
+        return 'Se requiere cuenta de administrador para esta acción.';
+      default:
+        return detail;
+    }
+  }
+
+  Future<dynamic> _request(
+    String method,
+    String path, {
+    Map<String, String>? queryParameters,
+    Map<String, dynamic>? body,
+  }) async {
+    final uri = buildUri(path, queryParameters);
+    final headers = buildHeaders(jsonBody: body != null);
+    final encodedBody = body != null ? jsonEncode(body) : null;
+
+    http.Response response;
+    try {
+      switch (method) {
+        case 'GET':
+          response = await client.get(uri, headers: headers).timeout(_timeout);
+          break;
+        case 'POST':
+          response = await client
+              .post(uri, headers: headers, body: encodedBody)
+              .timeout(_timeout);
+          break;
+        case 'PATCH':
+          response = await client
+              .patch(uri, headers: headers, body: encodedBody)
+              .timeout(_timeout);
+          break;
+        case 'PUT':
+          response = await client
+              .put(uri, headers: headers, body: encodedBody)
+              .timeout(_timeout);
+          break;
+        case 'DELETE':
+          response = await client
+              .delete(uri, headers: headers)
+              .timeout(_timeout);
+          break;
+        default:
+          throw ApiException(500, 'Método HTTP no soportado: $method');
+      }
+    } on TimeoutException {
+      throw ApiException(
+        503,
+        'Tiempo de espera agotado al conectar con $baseUrl.',
+      );
+    } on http.ClientException {
+      throw ApiException(
+        0,
+        'No se pudo conectar con la API en $baseUrl. Verifica que el servidor esté encendido.',
+      );
+    } catch (error) {
+      if (error is ApiException) rethrow;
+      throw ApiException(
+        0,
+        'Error de red al conectar con $baseUrl.',
+      );
+    }
+
+    dynamic decoded;
+    if (response.body.trim().isNotEmpty) {
+      try {
+        decoded = jsonDecode(response.body);
+      } catch (_) {
+        decoded = null;
+      }
+    }
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final serverMessage = _extractErrorMessage(decoded);
+      throw ApiException(
+        response.statusCode,
+        friendlyError(response.statusCode, serverMessage),
+      );
+    }
+
+    return decoded;
+  }
+
+  static String? _extractErrorMessage(dynamic decoded) {
+    if (decoded is Map<String, dynamic>) {
+      final direct = decoded['error'] ?? decoded['message'];
+      if (direct is String && direct.trim().isNotEmpty) {
+        return direct.trim();
+      }
+      final errors = decoded['errors'];
+      if (errors is List && errors.isNotEmpty) {
+        final first = errors.first;
+        if (first is Map<String, dynamic> && first['message'] is String) {
+          return (first['message'] as String).trim();
+        }
+      }
+    }
+    return null;
+  }
+
+  static dynamic _unwrapData(dynamic decoded) {
+    if (decoded is Map<String, dynamic> && decoded.containsKey('data')) {
+      return decoded['data'];
+    }
+    return decoded;
+  }
+
+  // --- Auth & Users ---
+
+  Future<LibraryUser> login({
+    required String email,
+    required String password,
+  }) async {
+    final normalizedEmail = email.trim().toLowerCase();
+    if (normalizedEmail.isEmpty || password.trim().isEmpty) {
+      throw const ApiException(
+        422,
+        'Ingresa tu correo electrónico y contraseña.',
+      );
+    }
+    final decoded = await _request(
+      'POST',
+      '/api/auth/login',
+      body: {'email': normalizedEmail, 'password': password},
+    );
+    return _handleAuthPayload(decoded);
+  }
+
+  Future<LibraryUser> register({
+    required String fullName,
+    required String email,
+    required String password,
+  }) async {
+    final cleanName = fullName.trim();
+    final normalizedEmail = email.trim().toLowerCase();
+    if (cleanName.length < 2) {
+      throw const ApiException(
+        422,
+        'Ingresa tu nombre completo (mínimo 2 caracteres).',
+      );
+    }
+    if (!normalizedEmail.contains('@') || !normalizedEmail.contains('.')) {
+      throw const ApiException(422, 'Ingresa un correo electrónico válido.');
+    }
+    if (password.length < 6) {
+      throw const ApiException(
+        422,
+        'La contraseña debe tener al menos 6 caracteres.',
+      );
+    }
+    final decoded = await _request(
+      'POST',
+      '/api/auth/register',
+      body: {
+        'fullName': cleanName,
+        'email': normalizedEmail,
+        'password': password,
+      },
+    );
+    return _handleAuthPayload(decoded);
+  }
+
+  LibraryUser _handleAuthPayload(dynamic decoded) {
+    final data = _unwrapData(decoded);
+    if (data is! Map<String, dynamic>) {
+      throw const ApiException(500, 'Respuesta inesperada al iniciar sesión.');
+    }
+    final tokenObj = data['token'];
+    String? tokenValue;
+    if (tokenObj is String) {
+      tokenValue = tokenObj;
+    } else if (tokenObj is Map<String, dynamic>) {
+      tokenValue = tokenObj['value'] as String? ?? tokenObj['token'] as String?;
+    }
+    if (tokenValue != null && tokenValue.isNotEmpty) {
+      setToken(tokenValue);
+    }
+    final userMap = data['user'];
+    if (userMap is! Map<String, dynamic>) {
+      throw const ApiException(500, 'No se recibieron los datos del usuario.');
+    }
+    return LibraryUser.fromJson(userMap);
+  }
+
+  Future<void> logout() async {
+    try {
+      if (isAuthenticated) {
+        await _request('POST', '/api/auth/logout');
+      }
+    } finally {
+      clearToken();
+    }
+  }
+
+  Future<LibraryUser> getMe() async {
+    final decoded = await _request('GET', '/api/users/me');
+    final data = _unwrapData(decoded);
+    return LibraryUser.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<List<LibraryUser>> getUsers() async {
+    final decoded = await _request('GET', '/api/users');
+    final list = _unwrapData(decoded) as List<dynamic>? ?? const [];
+    return list
+        .whereType<Map<String, dynamic>>()
+        .map(LibraryUser.fromJson)
+        .toList();
+  }
+
+  // --- Books & Open Library ---
+
+  Future<List<LibraryBook>> getBooks({String? query}) async {
+    final q = query?.trim();
+    final decoded = await _request(
+      'GET',
+      '/api/books',
+      queryParameters: (q != null && q.isNotEmpty) ? {'q': q} : null,
+    );
+    final list = _unwrapData(decoded) as List<dynamic>? ?? const [];
+    return list
+        .whereType<Map<String, dynamic>>()
+        .map(LibraryBook.fromJson)
+        .toList();
+  }
+
+  Future<LibraryBook> createBook({
+    required String title,
+    required String author,
+    required int copies,
+    String? coverUrl,
+  }) async {
+    final cleanTitle = title.trim();
+    final cleanAuthor = author.trim();
+    if (cleanTitle.isEmpty || cleanAuthor.isEmpty) {
+      throw const ApiException(422, 'El título y el autor son obligatorios.');
+    }
+    if (copies < 0) {
+      throw const ApiException(
+        422,
+        'La cantidad de copias no puede ser negativa.',
+      );
+    }
+    final cleanCover = coverUrl?.trim();
+    final decoded = await _request(
+      'POST',
+      '/api/books',
+      body: {
+        'title': cleanTitle,
+        'author': cleanAuthor,
+        'copies': copies,
+        if (cleanCover != null && cleanCover.isNotEmpty) 'coverUrl': cleanCover,
+      },
+    );
+    return LibraryBook.fromJson(_unwrapData(decoded) as Map<String, dynamic>);
+  }
+
+  Future<LibraryBook> updateBookCopies(int bookId, int copies) async {
+    if (copies < 0) {
+      throw const ApiException(
+        422,
+        'La cantidad de copias no puede ser negativa.',
+      );
+    }
+    final decoded = await _request(
+      'PATCH',
+      '/api/books/$bookId',
+      body: {'copies': copies},
+    );
+    return LibraryBook.fromJson(_unwrapData(decoded) as Map<String, dynamic>);
+  }
+
+  Future<void> deleteBook(int bookId) async {
+    await _request('DELETE', '/api/books/$bookId');
+  }
+
+  Future<List<ExternalBookResult>> searchExternalBooks(String query) async {
+    final q = query.trim();
+    if (q.length < 2) {
+      throw const ApiException(
+        422,
+        'Escribe al menos 2 caracteres para buscar en Open Library.',
+      );
+    }
+    final decoded = await _request(
+      'GET',
+      '/api/external-books/search',
+      queryParameters: {'q': q},
+    );
+    final list = _unwrapData(decoded) as List<dynamic>? ?? const [];
+    return list
+        .whereType<Map<String, dynamic>>()
+        .map(ExternalBookResult.fromJson)
+        .toList();
+  }
+
+  Future<LibraryBook> importExternalBook(
+    ExternalBookResult external, {
+    int copies = 2,
+  }) async {
+    final decoded = await _request(
+      'POST',
+      '/api/external-books/import',
+      body: {
+        'externalKey': external.externalKey,
+        'title': external.title,
+        'author': external.author,
+        'copies': copies,
+        if (external.coverUrl != null && external.coverUrl!.trim().isNotEmpty)
+          'coverUrl': external.coverUrl,
+      },
+    );
+    return LibraryBook.fromJson(_unwrapData(decoded) as Map<String, dynamic>);
+  }
+
+  // --- Loans & Dashboard ---
+
+  Future<List<LibraryLoan>> getMyLoans() async {
+    final decoded = await _request('GET', '/api/loans/me');
+    final list = _unwrapData(decoded) as List<dynamic>? ?? const [];
+    return list
+        .whereType<Map<String, dynamic>>()
+        .map(LibraryLoan.fromJson)
+        .toList();
+  }
+
+  Future<List<LibraryLoan>> getAllLoans() async {
+    final decoded = await _request('GET', '/api/loans');
+    final list = _unwrapData(decoded) as List<dynamic>? ?? const [];
+    return list
+        .whereType<Map<String, dynamic>>()
+        .map(LibraryLoan.fromJson)
+        .toList();
+  }
+
+  Future<void> requestLoan(int bookId) async {
+    await _request('POST', '/api/loans', body: {'bookId': bookId});
+  }
+
+  Future<void> approveLoan(int loanId) async {
+    await _request('PATCH', '/api/loans/$loanId/approve');
+  }
+
+  Future<void> rejectLoan(int loanId) async {
+    await _request('PATCH', '/api/loans/$loanId/reject');
+  }
+
+  Future<void> returnLoan(int loanId) async {
+    await _request('PATCH', '/api/loans/$loanId/return');
+  }
+
+  Future<DashboardStats> getDashboard({int totalCopies = 0}) async {
+    final decoded = await _request('GET', '/api/dashboard');
+    final data = _unwrapData(decoded);
+    if (data is Map<String, dynamic>) {
+      return DashboardStats.fromJson(data, totalCopies: totalCopies);
+    }
+    return const DashboardStats(
+      totalBooks: 0,
+      totalCopies: 0,
+      activeLoans: 0,
+      pendingLoans: 0,
+      totalUsers: 0,
+    );
   }
 }
 
@@ -107,6 +499,19 @@ class LibraryUser {
     required this.email,
     required this.role,
   });
+
+  factory LibraryUser.fromJson(Map<String, dynamic> json) {
+    final rawRole = (json['role'] ?? 'student').toString().toLowerCase();
+    final rawName =
+        (json['fullName'] ?? json['full_name'] ?? json['email'] ?? 'Usuario')
+            .toString();
+    return LibraryUser(
+      id: _toInt(json['id']),
+      fullName: rawName,
+      email: (json['email'] ?? '').toString(),
+      role: rawRole == 'admin' ? UserRole.admin : UserRole.student,
+    );
+  }
 
   String get roleLabel =>
       role == UserRole.admin ? 'Administrador' : 'Estudiante';
@@ -130,7 +535,6 @@ class LibraryBook {
   final String? externalKey;
   final String? coverUrl;
   final int copies;
-  final String category;
 
   const LibraryBook({
     required this.id,
@@ -139,28 +543,21 @@ class LibraryBook {
     this.externalKey,
     this.coverUrl,
     required this.copies,
-    this.category = 'General',
   });
 
-  LibraryBook copyWith({
-    int? id,
-    String? title,
-    String? author,
-    String? externalKey,
-    String? coverUrl,
-    int? copies,
-    String? category,
-  }) {
+  factory LibraryBook.fromJson(Map<String, dynamic> json) {
     return LibraryBook(
-      id: id ?? this.id,
-      title: title ?? this.title,
-      author: author ?? this.author,
-      externalKey: externalKey ?? this.externalKey,
-      coverUrl: coverUrl ?? this.coverUrl,
-      copies: copies ?? this.copies,
-      category: category ?? this.category,
+      id: _toInt(json['id']),
+      title: (json['title'] ?? '').toString(),
+      author: (json['author'] ?? 'Autor desconocido').toString(),
+      externalKey: (json['externalKey'] ?? json['external_key']) as String?,
+      coverUrl: (json['coverUrl'] ?? json['cover_url']) as String?,
+      copies: _toInt(json['copies']),
     );
   }
+
+  String get sourceLabel =>
+      externalKey != null && externalKey!.isNotEmpty ? 'Open Library' : 'Local';
 }
 
 class ExternalBookResult {
@@ -177,40 +574,58 @@ class ExternalBookResult {
     this.firstPublishYear,
     this.coverUrl,
   });
+
+  factory ExternalBookResult.fromJson(Map<String, dynamic> json) {
+    final yearRaw = json['firstPublishYear'] ?? json['first_publish_year'];
+    return ExternalBookResult(
+      externalKey: (json['externalKey'] ?? json['key'] ?? '').toString(),
+      title: (json['title'] ?? '').toString(),
+      author: (json['author'] ?? 'Autor desconocido').toString(),
+      firstPublishYear: yearRaw == null ? null : _toInt(yearRaw),
+      coverUrl: (json['coverUrl'] ?? json['cover_url']) as String?,
+    );
+  }
 }
 
 class LibraryLoan {
   final int id;
   final int userId;
   final int bookId;
+  final String? bookTitle;
   final LoanStatus status;
   final DateTime? dueAt;
   final DateTime? returnedAt;
-  final DateTime createdAt;
+  final DateTime? createdAt;
 
   const LibraryLoan({
     required this.id,
     required this.userId,
     required this.bookId,
+    this.bookTitle,
     required this.status,
     this.dueAt,
     this.returnedAt,
-    required this.createdAt,
+    this.createdAt,
   });
 
-  LibraryLoan copyWith({
-    LoanStatus? status,
-    DateTime? dueAt,
-    DateTime? returnedAt,
-  }) {
+  factory LibraryLoan.fromJson(Map<String, dynamic> json) {
+    final rawStatus = (json['status'] ?? 'pending').toString().toLowerCase();
+    final status = switch (rawStatus) {
+      'approved' => LoanStatus.approved,
+      'rejected' => LoanStatus.rejected,
+      'returned' => LoanStatus.returned,
+      _ => LoanStatus.pending,
+    };
+
     return LibraryLoan(
-      id: id,
-      userId: userId,
-      bookId: bookId,
-      status: status ?? this.status,
-      dueAt: dueAt ?? this.dueAt,
-      returnedAt: returnedAt ?? this.returnedAt,
-      createdAt: createdAt,
+      id: _toInt(json['id']),
+      userId: _toInt(json['userId'] ?? json['user_id']),
+      bookId: _toInt(json['bookId'] ?? json['book_id']),
+      bookTitle: (json['title'] ?? json['bookTitle']) as String?,
+      status: status,
+      dueAt: _toDate(json['dueAt'] ?? json['due_at']),
+      returnedAt: _toDate(json['returnedAt'] ?? json['returned_at']),
+      createdAt: _toDate(json['createdAt'] ?? json['created_at']),
     );
   }
 }
@@ -229,502 +644,42 @@ class DashboardStats {
     required this.pendingLoans,
     required this.totalUsers,
   });
+
+  factory DashboardStats.fromJson(
+    Map<String, dynamic> json, {
+    int totalCopies = 0,
+  }) {
+    int active = 0;
+    int pending = 0;
+    final loansList = json['loans'];
+    if (loansList is List) {
+      for (final entry in loansList) {
+        if (entry is Map<String, dynamic>) {
+          final status = (entry['status'] ?? '').toString().toLowerCase();
+          final total = _toInt(entry['total']);
+          if (status == 'approved') active = total;
+          if (status == 'pending') pending = total;
+        }
+      }
+    }
+    return DashboardStats(
+      totalBooks: _toInt(json['books']),
+      totalCopies: totalCopies,
+      activeLoans: active,
+      pendingLoans: pending,
+      totalUsers: _toInt(json['users']),
+    );
+  }
 }
 
-/// Almacén local en memoria con datos semilla basados en el backend AdonisJS.
-class MockLibraryStore {
-  final List<LibraryUser> _users;
-  final Map<String, String> _passwords;
-  final List<LibraryBook> _books;
-  final List<LibraryLoan> _loans;
-  final List<ExternalBookResult> _externalCatalog;
-  int _nextUserId;
-  int _nextBookId;
-  int _nextLoanId;
+int _toInt(dynamic value) {
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  return int.tryParse(value?.toString() ?? '') ?? 0;
+}
 
-  MockLibraryStore()
-    : _users = [
-        const LibraryUser(
-          id: 1,
-          fullName: 'Demo Administrator',
-          email: 'admin@library.test',
-          role: UserRole.admin,
-        ),
-        const LibraryUser(
-          id: 2,
-          fullName: 'Demo Student',
-          email: 'student@library.test',
-          role: UserRole.student,
-        ),
-        const LibraryUser(
-          id: 3,
-          fullName: 'Sofía Ramírez',
-          email: 'sofia.ramirez@library.test',
-          role: UserRole.student,
-        ),
-        const LibraryUser(
-          id: 4,
-          fullName: 'Mateo Hernández',
-          email: 'mateo.hernandez@library.test',
-          role: UserRole.student,
-        ),
-      ],
-      _passwords = {
-        'admin@library.test': 'DemoAdmin123!',
-        'student@library.test': 'DemoStudent123!',
-        'sofia.ramirez@library.test': 'DemoStudent123!',
-        'mateo.hernandez@library.test': 'DemoStudent123!',
-      },
-      _books = [
-        const LibraryBook(
-          id: 1,
-          title: 'Atomic Habits',
-          author: 'James Clear',
-          externalKey: '/works/OL17930368W',
-          coverUrl: 'https://covers.openlibrary.org/b/id/14548063-M.jpg',
-          copies: 4,
-          category: 'Productividad',
-        ),
-        const LibraryBook(
-          id: 2,
-          title: 'Clean Architecture',
-          author: 'Robert C. Martin',
-          externalKey: '/works/OL19684439W',
-          coverUrl: 'https://covers.openlibrary.org/b/id/8312151-M.jpg',
-          copies: 3,
-          category: 'Ingeniería',
-        ),
-        const LibraryBook(
-          id: 3,
-          title: 'The Hobbit',
-          author: 'J.R.R. Tolkien',
-          externalKey: '/works/OL262758W',
-          coverUrl: 'https://covers.openlibrary.org/b/id/8406786-M.jpg',
-          copies: 2,
-          category: 'Fantasía',
-        ),
-        const LibraryBook(
-          id: 4,
-          title: 'The Design of Everyday Things',
-          author: 'Don Norman',
-          externalKey: '/works/OL1519231W',
-          coverUrl: 'https://covers.openlibrary.org/b/id/8231990-M.jpg',
-          copies: 1,
-          category: 'Diseño',
-        ),
-        const LibraryBook(
-          id: 5,
-          title: 'Deep Work',
-          author: 'Cal Newport',
-          externalKey: '/works/OL17352668W',
-          coverUrl: 'https://covers.openlibrary.org/b/id/8259442-M.jpg',
-          copies: 2,
-          category: 'Productividad',
-        ),
-        const LibraryBook(
-          id: 6,
-          title: 'Refactoring',
-          author: 'Martin Fowler',
-          externalKey: '/works/OL2634572W',
-          coverUrl: 'https://covers.openlibrary.org/b/id/8228691-M.jpg',
-          copies: 0,
-          category: 'Ingeniería',
-        ),
-      ],
-      _loans = [
-        LibraryLoan(
-          id: 1,
-          userId: 2,
-          bookId: 1,
-          status: LoanStatus.approved,
-          dueAt: DateTime(2026, 12, 18),
-          createdAt: DateTime(2026, 12, 1),
-        ),
-        LibraryLoan(
-          id: 2,
-          userId: 2,
-          bookId: 3,
-          status: LoanStatus.pending,
-          createdAt: DateTime(2026, 12, 3),
-        ),
-        LibraryLoan(
-          id: 3,
-          userId: 2,
-          bookId: 5,
-          status: LoanStatus.returned,
-          dueAt: DateTime(2026, 11, 25),
-          returnedAt: DateTime(2026, 11, 24),
-          createdAt: DateTime(2026, 11, 10),
-        ),
-        LibraryLoan(
-          id: 4,
-          userId: 3,
-          bookId: 4,
-          status: LoanStatus.approved,
-          dueAt: DateTime(2026, 12, 14),
-          createdAt: DateTime(2026, 11, 29),
-        ),
-        LibraryLoan(
-          id: 5,
-          userId: 4,
-          bookId: 2,
-          status: LoanStatus.rejected,
-          createdAt: DateTime(2026, 11, 28),
-        ),
-      ],
-      _externalCatalog = const [
-        ExternalBookResult(
-          externalKey: '/works/OL27448W',
-          title: 'The Lord of the Rings',
-          author: 'J.R.R. Tolkien',
-          firstPublishYear: 1954,
-          coverUrl: 'https://covers.openlibrary.org/b/id/14625765-M.jpg',
-        ),
-        ExternalBookResult(
-          externalKey: '/works/OL5735363W',
-          title: 'The Pragmatic Programmer',
-          author: 'Andrew Hunt, David Thomas',
-          firstPublishYear: 1999,
-          coverUrl: 'https://covers.openlibrary.org/b/id/10142524-M.jpg',
-        ),
-        ExternalBookResult(
-          externalKey: '/works/OL15435473W',
-          title: 'Design Patterns',
-          author: 'Erich Gamma',
-          firstPublishYear: 1994,
-          coverUrl: 'https://covers.openlibrary.org/b/id/8235081-M.jpg',
-        ),
-        ExternalBookResult(
-          externalKey: '/works/OL262758W',
-          title: 'The Hobbit',
-          author: 'J.R.R. Tolkien',
-          firstPublishYear: 1937,
-          coverUrl: 'https://covers.openlibrary.org/b/id/8406786-M.jpg',
-        ),
-        ExternalBookResult(
-          externalKey: '/works/OL19684439W',
-          title: 'Clean Architecture',
-          author: 'Robert C. Martin',
-          firstPublishYear: 2017,
-          coverUrl: 'https://covers.openlibrary.org/b/id/8312151-M.jpg',
-        ),
-        ExternalBookResult(
-          externalKey: '/works/OL17930368W',
-          title: 'Atomic Habits',
-          author: 'James Clear',
-          firstPublishYear: 2018,
-          coverUrl: 'https://covers.openlibrary.org/b/id/14548063-M.jpg',
-        ),
-      ],
-      _nextUserId = 5,
-      _nextBookId = 7,
-      _nextLoanId = 6;
-
-  List<LibraryUser> get users => List.unmodifiable(_users);
-  List<LibraryBook> get books => List.unmodifiable(_books);
-  List<LibraryLoan> get loans => List.unmodifiable(_loans);
-
-  LibraryUser? findUserById(int id) {
-    for (final user in _users) {
-      if (user.id == id) return user;
-    }
-    return null;
-  }
-
-  LibraryBook? findBookById(int id) {
-    for (final book in _books) {
-      if (book.id == id) return book;
-    }
-    return null;
-  }
-
-  int approvedLoansForBook(int bookId) {
-    return _loans
-        .where((l) => l.bookId == bookId && l.status == LoanStatus.approved)
-        .length;
-  }
-
-  int availableCopies(LibraryBook book) {
-    final remaining = book.copies - approvedLoansForBook(book.id);
-    return remaining < 0 ? 0 : remaining;
-  }
-
-  List<LibraryLoan> loansForUser(int userId) {
-    return _loans.where((l) => l.userId == userId).toList();
-  }
-
-  List<ExternalBookResult> searchExternal(String query) {
-    final q = query.trim().toLowerCase();
-    if (q.isEmpty) {
-      return List.unmodifiable(_externalCatalog);
-    }
-    if (q.length < 2) {
-      throw const ApiException(
-        422,
-        'Escribe al menos 2 caracteres para buscar en Open Library.',
-      );
-    }
-    return _externalCatalog
-        .where(
-          (item) =>
-              item.title.toLowerCase().contains(q) ||
-              item.author.toLowerCase().contains(q) ||
-              item.externalKey.toLowerCase().contains(q),
-        )
-        .toList();
-  }
-
-  LibraryUser login({required String email, required String password}) {
-    final normalized = email.trim().toLowerCase();
-    if (normalized.isEmpty || password.trim().isEmpty) {
-      throw const ApiException(
-        422,
-        'Ingresa tu correo electrónico y contraseña.',
-      );
-    }
-    if (!normalized.contains('@')) {
-      throw const ApiException(
-        422,
-        'El formato del correo electrónico no es válido.',
-      );
-    }
-    final storedPassword = _passwords[normalized];
-    if (storedPassword == null || storedPassword != password) {
-      throw const ApiException(
-        401,
-        'Correo o contraseña incorrectos. Prueba con las cuentas demo.',
-      );
-    }
-    return _users.firstWhere((u) => u.email.toLowerCase() == normalized);
-  }
-
-  LibraryUser register({
-    required String fullName,
-    required String email,
-    required String password,
-  }) {
-    final cleanName = fullName.trim();
-    final normalizedEmail = email.trim().toLowerCase();
-    if (cleanName.isEmpty) {
-      throw const ApiException(422, 'Ingresa tu nombre completo.');
-    }
-    if (!normalizedEmail.contains('@') || !normalizedEmail.contains('.')) {
-      throw const ApiException(422, 'Ingresa un correo electrónico válido.');
-    }
-    if (password.length < 6) {
-      throw const ApiException(
-        422,
-        'La contraseña debe tener al menos 6 caracteres.',
-      );
-    }
-    final exists = _users.any(
-      (u) => u.email.toLowerCase() == normalizedEmail,
-    );
-    if (exists) {
-      throw const ApiException(
-        409,
-        'Ya existe una cuenta registrada con ese correo.',
-      );
-    }
-    final user = LibraryUser(
-      id: _nextUserId++,
-      fullName: cleanName,
-      email: normalizedEmail,
-      role: UserRole.student,
-    );
-    _users.add(user);
-    _passwords[normalizedEmail] = password;
-    return user;
-  }
-
-  LibraryLoan requestLoan({
-    required LibraryUser user,
-    required LibraryBook book,
-  }) {
-    if (user.role != UserRole.student) {
-      throw const ApiException(
-        403,
-        'Solo los estudiantes pueden solicitar préstamos.',
-      );
-    }
-    final duplicate = _loans.any(
-      (l) =>
-          l.userId == user.id &&
-          l.bookId == book.id &&
-          (l.status == LoanStatus.pending || l.status == LoanStatus.approved),
-    );
-    if (duplicate) {
-      throw const ApiException(
-        409,
-        'Ya tienes una solicitud o préstamo activo para este libro.',
-      );
-    }
-    if (availableCopies(book) <= 0) {
-      throw const ApiException(
-        409,
-        'No hay copias disponibles en este momento.',
-      );
-    }
-    final loan = LibraryLoan(
-      id: _nextLoanId++,
-      userId: user.id,
-      bookId: book.id,
-      status: LoanStatus.pending,
-      createdAt: DateTime.now(),
-    );
-    _loans.insert(0, loan);
-    return loan;
-  }
-
-  void approveLoan(int loanId) {
-    final index = _loans.indexWhere((l) => l.id == loanId);
-    if (index == -1) {
-      throw const ApiException(404, 'Préstamo no encontrado.');
-    }
-    final loan = _loans[index];
-    if (loan.status != LoanStatus.pending) {
-      throw const ApiException(409, 'Solo se pueden aprobar préstamos pendientes.');
-    }
-    final book = findBookById(loan.bookId);
-    if (book == null || availableCopies(book) <= 0) {
-      throw const ApiException(
-        409,
-        'No hay copias disponibles para aprobar este préstamo.',
-      );
-    }
-    _loans[index] = loan.copyWith(
-      status: LoanStatus.approved,
-      dueAt: DateTime.now().add(const Duration(days: 14)),
-    );
-  }
-
-  void rejectLoan(int loanId) {
-    final index = _loans.indexWhere((l) => l.id == loanId);
-    if (index == -1) {
-      throw const ApiException(404, 'Préstamo no encontrado.');
-    }
-    final loan = _loans[index];
-    if (loan.status != LoanStatus.pending) {
-      throw const ApiException(
-        409,
-        'Solo se pueden rechazar préstamos pendientes.',
-      );
-    }
-    _loans[index] = loan.copyWith(status: LoanStatus.rejected);
-  }
-
-  void returnLoan(int loanId) {
-    final index = _loans.indexWhere((l) => l.id == loanId);
-    if (index == -1) {
-      throw const ApiException(404, 'Préstamo no encontrado.');
-    }
-    final loan = _loans[index];
-    if (loan.status != LoanStatus.approved) {
-      throw const ApiException(
-        409,
-        'Solo se pueden devolver préstamos aprobados.',
-      );
-    }
-    _loans[index] = loan.copyWith(
-      status: LoanStatus.returned,
-      returnedAt: DateTime.now(),
-    );
-  }
-
-  LibraryBook addBook({
-    required String title,
-    required String author,
-    required int copies,
-    String? coverUrl,
-    String category = 'General',
-  }) {
-    final cleanTitle = title.trim();
-    final cleanAuthor = author.trim();
-    if (cleanTitle.isEmpty || cleanAuthor.isEmpty) {
-      throw const ApiException(
-        422,
-        'El título y el autor son obligatorios.',
-      );
-    }
-    if (copies < 0) {
-      throw const ApiException(
-        422,
-        'La cantidad de copias no puede ser negativa.',
-      );
-    }
-    final book = LibraryBook(
-      id: _nextBookId++,
-      title: cleanTitle,
-      author: cleanAuthor,
-      coverUrl: (coverUrl != null && coverUrl.trim().isNotEmpty)
-          ? coverUrl.trim()
-          : null,
-      copies: copies,
-      category: category,
-    );
-    _books.insert(0, book);
-    return book;
-  }
-
-  void updateBookCopies(int bookId, int copies) {
-    if (copies < 0) {
-      throw const ApiException(
-        422,
-        'La cantidad de copias no puede ser negativa.',
-      );
-    }
-    final index = _books.indexWhere((b) => b.id == bookId);
-    if (index == -1) {
-      throw const ApiException(404, 'Libro no encontrado.');
-    }
-    final activeLoans = approvedLoansForBook(bookId);
-    if (copies < activeLoans) {
-      throw ApiException(
-        409,
-        'No puedes bajar de $activeLoans copias porque hay préstamos activos.',
-      );
-    }
-    _books[index] = _books[index].copyWith(copies: copies);
-  }
-
-  LibraryBook importExternalBook(
-    ExternalBookResult external, {
-    int copies = 2,
-  }) {
-    final alreadyImported = _books.any(
-      (b) => b.externalKey == external.externalKey,
-    );
-    if (alreadyImported) {
-      throw const ApiException(
-        409,
-        'Este libro ya existe en el catálogo local.',
-      );
-    }
-    final book = LibraryBook(
-      id: _nextBookId++,
-      title: external.title,
-      author: external.author,
-      externalKey: external.externalKey,
-      coverUrl: external.coverUrl,
-      copies: copies,
-      category: 'Open Library',
-    );
-    _books.insert(0, book);
-    return book;
-  }
-
-  DashboardStats get dashboardStats {
-    final totalCopies = _books.fold<int>(0, (sum, b) => sum + b.copies);
-    final activeLoans =
-        _loans.where((l) => l.status == LoanStatus.approved).length;
-    final pendingLoans =
-        _loans.where((l) => l.status == LoanStatus.pending).length;
-    return DashboardStats(
-      totalBooks: _books.length,
-      totalCopies: totalCopies,
-      activeLoans: activeLoans,
-      pendingLoans: pendingLoans,
-      totalUsers: _users.length,
-    );
-  }
+DateTime? _toDate(dynamic value) {
+  if (value == null) return null;
+  if (value is DateTime) return value;
+  return DateTime.tryParse(value.toString());
 }
