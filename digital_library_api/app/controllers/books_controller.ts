@@ -90,13 +90,10 @@ export default class BooksController {
       return response.notFound({ error: 'Libro no encontrado' })
     }
 
-    const activeLoan = await Loan.query()
-      .where('bookId', book.id)
-      .whereIn('status', ['pending', 'approved'])
-      .first()
-    if (activeLoan) {
+    const linkedLoan = await Loan.query().where('bookId', book.id).first()
+    if (linkedLoan) {
       return response.conflict({
-        error: 'No se puede eliminar un libro con préstamos pendientes o activos',
+        error: 'No se puede eliminar un libro que tiene préstamos registrados en el historial',
       })
     }
 

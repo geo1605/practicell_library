@@ -11,6 +11,7 @@ const connection = {
   password: env.get('DB_PASSWORD'),
   database: env.get('DB_DATABASE'),
   serverPublicKey: serverPublicKeyPath ? readFileSync(serverPublicKeyPath, 'utf8') : undefined,
+  ...(serverPublicKeyPath ? {} : { allowPublicKeyRetrieval: true }),
 } satisfies ConnectionOptions
 
 const dbConfig = defineConfig({

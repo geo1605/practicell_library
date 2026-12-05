@@ -27,9 +27,14 @@ export default class LoanService {
         throw new LibraryError(409, 'Active request already exists')
       }
 
-      const [id] = await trx
-        .table('loans')
-        .insert({ user_id: userId, book_id: bookId, status: 'pending' })
+      const now = new Date()
+      const [id] = await trx.table('loans').insert({
+        user_id: userId,
+        book_id: bookId,
+        status: 'pending',
+        created_at: now,
+        updated_at: now,
+      })
 
       return { id, status: 'pending' }
     })
@@ -73,7 +78,10 @@ export default class LoanService {
             ? { returned_at: new Date() }
             : {}
 
-      await trx.from('loans').where('id', id).update({ status: target, ...dates })
+      await trx
+        .from('loans')
+        .where('id', id)
+        .update({ status: target, ...dates, updated_at: new Date() })
       return { id, status: target }
     })
   }

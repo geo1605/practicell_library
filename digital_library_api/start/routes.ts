@@ -47,9 +47,9 @@ router
     router.get('/books/:id', [BooksController, 'show'])
     router.get('/external-books/search', [ExternalBooksController, 'search'])
 
-    // Loans (index scoped by role; store restricted to students)
-    router.get('/loans', [LoansController, 'index'])
-    router.post('/loans', [LoansController, 'store'])
+    // Loans (student own history & request)
+    router.get('/loans/me', [LoansController, 'history'])
+    router.post('/loans', [LoansController, 'requestLoan'])
 
     // Admin-only routes verified against MySQL on every request
     router
@@ -64,9 +64,12 @@ router
 
         router.post('/external-books/import', [ExternalBooksController, 'import'])
 
+        router.get('/loans', [LoansController, 'loans'])
         router.patch('/loans/:id/approve', [LoansController, 'approve'])
         router.patch('/loans/:id/reject', [LoansController, 'reject'])
-        router.patch('/loans/:id/return', [LoansController, 'returnLoan'])
+        router.patch('/loans/:id/return', [LoansController, 'returnBook'])
+
+        router.get('/dashboard', [LoansController, 'dashboard'])
       })
       .use(middleware.admin())
   })
