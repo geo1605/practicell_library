@@ -1,6 +1,8 @@
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:digital_library/core/api.dart';
+import 'package:digital_library/main.dart';
 
 void main() {
   group('ApiClient', () {
@@ -64,6 +66,24 @@ void main() {
         () => store.requestLoan(user: student, book: cleanArch),
         throwsA(isA<ApiException>()),
       );
+    });
+  });
+
+  group('Catalog UI', () {
+    testWidgets('renders catalog header, books and filters by search query', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(const DigitalLibraryApp());
+
+      expect(find.text('Tu Biblioteca'), findsOneWidget);
+      expect(find.text('Atomic Habits'), findsWidgets);
+      expect(find.text('Clean Architecture'), findsWidgets);
+
+      await tester.enterText(find.byType(TextField), 'Hobbit');
+      await tester.pump();
+
+      expect(find.text('The Hobbit'), findsWidgets);
+      expect(find.text('Atomic Habits'), findsNothing);
     });
   });
 }
