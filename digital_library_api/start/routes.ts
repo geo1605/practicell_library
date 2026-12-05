@@ -13,15 +13,26 @@ import { middleware } from '#start/kernel'
 const AuthController = () => import('#controllers/auth_controller')
 const ExternalBooksController = () => import('#controllers/external_books_controller')
 
+// Public routes
 router.get('/', async () => {
   return {
     hello: 'world',
   }
 })
 
-router.post('/api/auth/register', [AuthController, 'register'])
-router.post('/api/auth/login', [AuthController, 'login'])
-router.post('/api/auth/logout', [AuthController, 'logout']).use(middleware.auth())
+router
+  .group(() => {
+    router.post('/auth/register', [AuthController, 'register'])
+    router.post('/auth/login', [AuthController, 'login'])
+  })
+  .prefix('/api')
 
-router.get('/api/external-books/search', [ExternalBooksController, 'search'])
-router.post('/api/external-books/import', [ExternalBooksController, 'import'])
+// Private routes protected by access token authentication
+router
+  .group(() => {
+    router.post('/auth/logout', [AuthController, 'logout'])
+    router.get('/external-books/search', [ExternalBooksController, 'search'])
+    router.post('/external-books/import', [ExternalBooksController, 'import'])
+  })
+  .prefix('/api')
+  .use(middleware.auth())
