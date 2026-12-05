@@ -105,5 +105,73 @@ void main() {
       expect(api.isAuthenticated, isFalse);
       expect(find.byKey(const Key('auth_submit_button')), findsOneWidget);
     });
+
+    testWidgets('shows readable error on invalid login', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(const DigitalLibraryApp());
+
+      await tester.ensureVisible(find.byKey(const Key('auth_submit_button')));
+      await tester.tap(find.byKey(const Key('auth_submit_button')));
+      await tester.pump();
+
+      expect(
+        find.text('Ingresa tu correo electrónico y contraseña.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('student sees request loan button and no admin controls', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(const DigitalLibraryApp());
+
+      await tester.ensureVisible(find.byKey(const Key('demo_student_button')));
+      await tester.tap(find.byKey(const Key('demo_student_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('add_book_fab')), findsNothing);
+      expect(find.byKey(const Key('nav_panel')), findsNothing);
+
+      // Atomic Habits already has an approved loan for Demo Student -> triggers readable duplicate error
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -250));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Atomic Habits').first);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('request_loan_button')), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('request_loan_button')));
+      await tester.tap(find.byKey(const Key('request_loan_button')));
+      await tester.pump();
+
+      expect(
+        find.text('Ya tienes una solicitud o préstamo activo para este libro.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('admin sees add book button, dashboard panel and loan actions', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(const DigitalLibraryApp());
+
+      await tester.ensureVisible(find.byKey(const Key('demo_admin_button')));
+      await tester.tap(find.byKey(const Key('demo_admin_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('add_book_fab')), findsOneWidget);
+      expect(find.byKey(const Key('nav_panel')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('nav_panel')));
+      await tester.pumpAndSettle();
+      expect(find.text('Panel Administrativo'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Demo Administrator'), 200);
+      expect(find.text('Demo Administrator'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('nav_loans')));
+      await tester.pumpAndSettle();
+      expect(find.text('Gestión de préstamos'), findsOneWidget);
+      expect(find.text('Aprobar'), findsWidgets);
+    });
   });
 }

@@ -573,9 +573,39 @@ class _LibraryPageState extends State<LibraryPage> {
   _CatalogFilter _filter = _CatalogFilter.all;
   String _searchQuery = '';
   int _tabIndex = 0;
+  String? _bannerError;
 
   LibraryUser get _activeUser =>
       widget.currentUser ?? widget.store.users[1];
+
+  bool get _isAdmin => _activeUser.role == UserRole.admin;
+
+  void _showSuccess(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: LibraryPalette.primaryDark,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
+      );
+  }
+
+  void _runStoreAction(VoidCallback action, String successMessage) {
+    setState(() => _bannerError = null);
+    try {
+      action();
+      setState(() {});
+      _showSuccess(successMessage);
+    } on ApiException catch (e) {
+      setState(() => _bannerError = e.message);
+    }
+  }
 
   @override
   void dispose() {
@@ -610,7 +640,9 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   void _openBookDetails(LibraryBook book) {
-    final available = widget.store.availableCopies(book);
+    int draftCopies = book.copies;
+    String? sheetError;
+
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -618,152 +650,434 @@ class _LibraryPageState extends State<LibraryPage> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      builder: (context) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 14, 24, 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 42,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: LibraryPalette.border,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                Row(
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (sheetContext, setSheetState) {
+            final currentBook = widget.store.findBookById(book.id) ?? book;
+            final available = widget.store.availableCopies(currentBook);
+
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(24, 14, 24, 24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SizedBox(
-                      width: 96,
-                      height: 136,
-                      child: BookCoverArt(
-                        title: book.title,
-                        author: book.author,
-                        coverUrl: book.coverUrl,
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: LibraryPalette.softMint,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              book.category,
-                              style: const TextStyle(
-                                color: LibraryPalette.primaryDark,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            book.title,
-                            style: const TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.w800,
-                              color: LibraryPalette.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            book.author,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              color: LibraryPalette.textMuted,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          _AvailabilityBadge(
-                            available: available,
-                            total: book.copies,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                if (book.externalKey != null) ...[
-                  const SizedBox(height: 16),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: LibraryPalette.background,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: LibraryPalette.border),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.public,
-                          size: 16,
-                          color: LibraryPalette.primaryDark,
+                    Center(
+                      child: Container(
+                        width: 42,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: LibraryPalette.border,
+                          borderRadius: BorderRadius.circular(2),
                         ),
-                        const SizedBox(width: 8),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 96,
+                          height: 136,
+                          child: BookCoverArt(
+                            title: currentBook.title,
+                            author: currentBook.author,
+                            coverUrl: currentBook.coverUrl,
+                          ),
+                        ),
+                        const SizedBox(width: 16),
                         Expanded(
-                          child: Text(
-                            'Open Library: ${book.externalKey}',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: LibraryPalette.textMuted,
-                            ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: LibraryPalette.softMint,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  currentBook.category,
+                                  style: const TextStyle(
+                                    color: LibraryPalette.primaryDark,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                currentBook.title,
+                                style: const TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w800,
+                                  color: LibraryPalette.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                currentBook.author,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  color: LibraryPalette.textMuted,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              _AvailabilityBadge(
+                                available: available,
+                                total: currentBook.copies,
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
-                  ),
-                ],
-                const SizedBox(height: 20),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Cerrar'),
-                  ),
+                    if (currentBook.externalKey != null) ...[
+                      const SizedBox(height: 16),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: LibraryPalette.background,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: LibraryPalette.border),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.public,
+                              size: 16,
+                              color: LibraryPalette.primaryDark,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Open Library: ${currentBook.externalKey}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: LibraryPalette.textMuted,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    if (sheetError != null) ...[
+                      const SizedBox(height: 14),
+                      _ErrorBanner(
+                        message: sheetError!,
+                        onDismiss: () =>
+                            setSheetState(() => sheetError = null),
+                      ),
+                    ],
+                    const SizedBox(height: 18),
+                    if (_isAdmin) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: LibraryPalette.background,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: LibraryPalette.border),
+                        ),
+                        child: Row(
+                          children: [
+                            const Expanded(
+                              child: Text(
+                                'Editar copias en inventario',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13.5,
+                                  color: LibraryPalette.textPrimary,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              key: const Key('decrease_copies_button'),
+                              onPressed: draftCopies > 0
+                                  ? () => setSheetState(() => draftCopies--)
+                                  : null,
+                              icon: const Icon(Icons.remove_circle_outline),
+                              color: LibraryPalette.primaryDark,
+                            ),
+                            Text(
+                              '$draftCopies',
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                color: LibraryPalette.primaryDark,
+                              ),
+                            ),
+                            IconButton(
+                              key: const Key('increase_copies_button'),
+                              onPressed: () =>
+                                  setSheetState(() => draftCopies++),
+                              icon: const Icon(Icons.add_circle_outline),
+                              color: LibraryPalette.primaryDark,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(
+                          key: const Key('save_copies_button'),
+                          onPressed: () {
+                            try {
+                              widget.store.updateBookCopies(
+                                currentBook.id,
+                                draftCopies,
+                              );
+                              setState(() {});
+                              Navigator.of(sheetContext).pop();
+                              _showSuccess(
+                                'Inventario actualizado para "${currentBook.title}".',
+                              );
+                            } on ApiException catch (e) {
+                              setSheetState(() => sheetError = e.message);
+                            }
+                          },
+                          child: const Text('Guardar copias'),
+                        ),
+                      ),
+                    ] else ...[
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(
+                          key: const Key('request_loan_button'),
+                          onPressed: () {
+                            try {
+                              widget.store.requestLoan(
+                                user: _activeUser,
+                                book: currentBook,
+                              );
+                              setState(() {});
+                              Navigator.of(sheetContext).pop();
+                              _showSuccess(
+                                'Solicitud de préstamo enviada para "${currentBook.title}".',
+                              );
+                            } on ApiException catch (e) {
+                              setSheetState(() => sheetError = e.message);
+                            }
+                          },
+                          child: const Text('Solicitar préstamo'),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.of(sheetContext).pop(),
+                        child: const Text('Cerrar'),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         );
       },
     );
   }
 
+  void _openAddBookSheet() {
+    final titleCtrl = TextEditingController();
+    final authorCtrl = TextEditingController();
+    final copiesCtrl = TextEditingController(text: '2');
+    final categoryCtrl = TextEditingController(text: 'General');
+    final coverCtrl = TextEditingController();
+    String? formError;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: LibraryPalette.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (sheetContext, setSheetState) {
+            return SafeArea(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  24,
+                  14,
+                  24,
+                  24 + MediaQuery.of(sheetContext).viewInsets.bottom,
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 42,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: LibraryPalette.border,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      const Text(
+                        'Agregar libro al catálogo',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          color: LibraryPalette.primaryDark,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      if (formError != null) ...[
+                        _ErrorBanner(
+                          message: formError!,
+                          onDismiss: () =>
+                              setSheetState(() => formError = null),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      TextField(
+                        key: const Key('add_book_title_field'),
+                        controller: titleCtrl,
+                        decoration: const InputDecoration(hintText: 'Título'),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        key: const Key('add_book_author_field'),
+                        controller: authorCtrl,
+                        decoration: const InputDecoration(hintText: 'Autor'),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              key: const Key('add_book_copies_field'),
+                              controller: copiesCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                hintText: 'Copias',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: categoryCtrl,
+                              decoration: const InputDecoration(
+                                hintText: 'Categoría',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: coverCtrl,
+                        decoration: const InputDecoration(
+                          hintText: 'URL de portada (opcional)',
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      FilledButton(
+                        key: const Key('submit_add_book_button'),
+                        onPressed: () {
+                          final parsedCopies = int.tryParse(
+                            copiesCtrl.text.trim(),
+                          );
+                          if (parsedCopies == null) {
+                            setSheetState(
+                              () => formError =
+                                  'Ingresa un número entero válido de copias.',
+                            );
+                            return;
+                          }
+                          try {
+                            final created = widget.store.addBook(
+                              title: titleCtrl.text,
+                              author: authorCtrl.text,
+                              copies: parsedCopies,
+                              coverUrl: coverCtrl.text,
+                              category: categoryCtrl.text.trim().isEmpty
+                                  ? 'General'
+                                  : categoryCtrl.text.trim(),
+                            );
+                            setState(() {});
+                            Navigator.of(sheetContext).pop();
+                            _showSuccess(
+                              '"${created.title}" agregado al catálogo.',
+                            );
+                          } on ApiException catch (e) {
+                            setSheetState(() => formError = e.message);
+                          }
+                        },
+                        child: const Text('Guardar libro'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    ).whenComplete(() {
+      titleCtrl.dispose();
+      authorCtrl.dispose();
+      copiesCtrl.dispose();
+      categoryCtrl.dispose();
+      coverCtrl.dispose();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    final effectiveTab = (!_isAdmin && _tabIndex == 3) ? 0 : _tabIndex;
+
     return Scaffold(
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 480),
-            child: switch (_tabIndex) {
+            child: switch (effectiveTab) {
               0 => _buildCatalogTab(),
               1 => _buildLoansTab(),
-              _ => _buildAccountTab(),
+              2 => _buildAccountTab(),
+              _ => _buildDashboardTab(),
             },
           ),
         ),
       ),
-      bottomNavigationBar: _buildFloatingBottomNav(),
+      floatingActionButton: (_isAdmin && effectiveTab == 0)
+          ? FloatingActionButton.extended(
+              key: const Key('add_book_fab'),
+              onPressed: _openAddBookSheet,
+              backgroundColor: LibraryPalette.primaryDark,
+              foregroundColor: Colors.white,
+              shape: const StadiumBorder(),
+              icon: const Icon(Icons.add_rounded),
+              label: const Text(
+                'Agregar libro',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+            )
+          : null,
+      bottomNavigationBar: _buildFloatingBottomNav(effectiveTab),
     );
   }
 
@@ -772,6 +1086,7 @@ class _LibraryPageState extends State<LibraryPage> {
     final externalBooks = _filteredExternalBooks;
 
     return CustomScrollView(
+      key: const PageStorageKey<String>('catalog_tab'),
       slivers: [
         SliverToBoxAdapter(
           child: Padding(
@@ -782,6 +1097,13 @@ class _LibraryPageState extends State<LibraryPage> {
                 _buildHeader(),
                 const SizedBox(height: 16),
                 _buildSearchBar(),
+                if (_bannerError != null) ...[
+                  const SizedBox(height: 12),
+                  _ErrorBanner(
+                    message: _bannerError!,
+                    onDismiss: () => setState(() => _bannerError = null),
+                  ),
+                ],
                 const SizedBox(height: 18),
                 _buildShelfCarousel(),
                 const SizedBox(height: 18),
@@ -795,22 +1117,23 @@ class _LibraryPageState extends State<LibraryPage> {
           _buildOpenLibraryList(externalBooks)
         else
           _buildLocalBooksGrid(localBooks),
-        const SliverToBoxAdapter(child: SizedBox(height: 28)),
+        SliverToBoxAdapter(child: SizedBox(height: _isAdmin ? 84 : 28)),
       ],
     );
   }
 
   Widget _buildLoansTab() {
     final user = _activeUser;
-    final loans = user.role == UserRole.admin
+    final loans = _isAdmin
         ? widget.store.loans
         : widget.store.loansForUser(user.id);
 
     return ListView(
+      key: const PageStorageKey<String>('loans_tab'),
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
       children: [
         Text(
-          user.role == UserRole.admin ? 'Todos los préstamos' : 'Mis préstamos',
+          _isAdmin ? 'Gestión de préstamos' : 'Mis préstamos',
           style: const TextStyle(
             fontSize: 24,
             fontWeight: FontWeight.w800,
@@ -819,14 +1142,21 @@ class _LibraryPageState extends State<LibraryPage> {
         ),
         const SizedBox(height: 4),
         Text(
-          user.role == UserRole.admin
-              ? 'Vista previa de solicitudes registradas en el sistema.'
+          _isAdmin
+              ? 'Aprueba, rechaza o registra devoluciones de libros.'
               : 'Historial de tus solicitudes y préstamos activos.',
           style: const TextStyle(
             fontSize: 13,
             color: LibraryPalette.textMuted,
           ),
         ),
+        if (_bannerError != null) ...[
+          const SizedBox(height: 12),
+          _ErrorBanner(
+            message: _bannerError!,
+            onDismiss: () => setState(() => _bannerError = null),
+          ),
+        ],
         const SizedBox(height: 16),
         if (loans.isEmpty)
           const _EmptyStateCard(
@@ -840,7 +1170,8 @@ class _LibraryPageState extends State<LibraryPage> {
               loan: loan,
               book: widget.store.findBookById(loan.bookId),
               borrower: widget.store.findUserById(loan.userId),
-              showBorrower: user.role == UserRole.admin,
+              showBorrower: _isAdmin,
+              trailingActions: _isAdmin ? _buildAdminLoanActions(loan) : null,
             ),
             const SizedBox(height: 12),
           ],
@@ -848,9 +1179,262 @@ class _LibraryPageState extends State<LibraryPage> {
     );
   }
 
+  Widget? _buildAdminLoanActions(LibraryLoan loan) {
+    if (loan.status == LoanStatus.pending) {
+      return Row(
+        children: [
+          Expanded(
+            child: FilledButton.icon(
+              onPressed: () => _runStoreAction(
+                () => widget.store.approveLoan(loan.id),
+                'Préstamo aprobado.',
+              ),
+              icon: const Icon(Icons.check_rounded, size: 17),
+              label: const Text('Aprobar'),
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: OutlinedButton.icon(
+              onPressed: () => _runStoreAction(
+                () => widget.store.rejectLoan(loan.id),
+                'Préstamo rechazado.',
+              ),
+              icon: const Icon(Icons.close_rounded, size: 17),
+              label: const Text('Rechazar'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: LibraryPalette.errorText,
+                padding: const EdgeInsets.symmetric(vertical: 10),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    if (loan.status == LoanStatus.approved) {
+      return SizedBox(
+        width: double.infinity,
+        child: OutlinedButton.icon(
+          onPressed: () => _runStoreAction(
+            () => widget.store.returnLoan(loan.id),
+            'Devolución registrada y copia liberada.',
+          ),
+          icon: const Icon(Icons.assignment_return_outlined, size: 17),
+          label: const Text('Registrar devolución'),
+        ),
+      );
+    }
+
+    return null;
+  }
+
+  Widget _buildDashboardTab() {
+    final stats = widget.store.dashboardStats;
+    final users = widget.store.users;
+
+    return ListView(
+      key: const PageStorageKey<String>('dashboard_tab'),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+      children: [
+        const Text(
+          'Panel Administrativo',
+          style: TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.w800,
+            color: LibraryPalette.primaryDark,
+          ),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'Resumen general del inventario y usuarios registrados.',
+          style: TextStyle(fontSize: 13, color: LibraryPalette.textMuted),
+        ),
+        const SizedBox(height: 16),
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: LibraryPalette.primaryDark,
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: const Icon(
+                  Icons.auto_stories_rounded,
+                  color: LibraryPalette.shelfTint,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Digital Library · Control de copias',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '${stats.totalCopies} ejemplares totales · ${stats.pendingLoans} solicitudes por revisar',
+                      style: const TextStyle(
+                        color: LibraryPalette.shelfTint,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            Expanded(
+              child: _StatCard(
+                label: 'Libros',
+                value: '${stats.totalBooks}',
+                icon: Icons.menu_book_rounded,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _StatCard(
+                label: 'Préstamos activos',
+                value: '${stats.activeLoans}',
+                icon: Icons.bookmark_added_rounded,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: _StatCard(
+                label: 'Pendientes',
+                value: '${stats.pendingLoans}',
+                icon: Icons.hourglass_top_rounded,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _StatCard(
+                label: 'Usuarios',
+                value: '${stats.totalUsers}',
+                icon: Icons.group_rounded,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 22),
+        const Text(
+          'Usuarios registrados',
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w800,
+            color: LibraryPalette.primaryDark,
+          ),
+        ),
+        const SizedBox(height: 10),
+        for (final u in users) ...[
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: LibraryPalette.surface,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: LibraryPalette.border),
+            ),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  radius: 20,
+                  backgroundColor: u.role == UserRole.admin
+                      ? LibraryPalette.primaryDark
+                      : LibraryPalette.softMint,
+                  child: Text(
+                    u.initials,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: u.role == UserRole.admin
+                          ? Colors.white
+                          : LibraryPalette.primaryDark,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        u.fullName,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
+                          color: LibraryPalette.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        u.email,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: LibraryPalette.textMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: u.role == UserRole.admin
+                        ? LibraryPalette.primaryDark
+                        : LibraryPalette.softMint,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    u.roleLabel,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: u.role == UserRole.admin
+                          ? Colors.white
+                          : LibraryPalette.primaryDark,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
+      ],
+    );
+  }
+
   Widget _buildAccountTab() {
     final user = _activeUser;
     return ListView(
+      key: const PageStorageKey<String>('account_tab'),
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
       children: [
         const Text(
@@ -980,6 +1564,10 @@ class _LibraryPageState extends State<LibraryPage> {
               final nextUser = widget.store.users.firstWhere(
                 (u) => u.role == nextRole,
               );
+              setState(() {
+                _bannerError = null;
+                _tabIndex = 0;
+              });
               widget.onSwitchUser!(nextUser);
             },
             icon: const Icon(Icons.swap_horiz_rounded),
@@ -1003,13 +1591,13 @@ class _LibraryPageState extends State<LibraryPage> {
     );
   }
 
-  Widget _buildFloatingBottomNav() {
+  Widget _buildFloatingBottomNav(int activeTab) {
     return SafeArea(
       top: false,
       child: Center(
         heightFactor: 1,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
+          constraints: const BoxConstraints(maxWidth: 440),
           child: Container(
             margin: const EdgeInsets.fromLTRB(20, 6, 20, 12),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -1032,21 +1620,29 @@ class _LibraryPageState extends State<LibraryPage> {
                   key: const Key('nav_catalog'),
                   icon: Icons.home_rounded,
                   label: 'Catálogo',
-                  selected: _tabIndex == 0,
+                  selected: activeTab == 0,
                   onTap: () => setState(() => _tabIndex = 0),
                 ),
                 _NavPillItem(
                   key: const Key('nav_loans'),
                   icon: Icons.bookmark_rounded,
                   label: 'Préstamos',
-                  selected: _tabIndex == 1,
+                  selected: activeTab == 1,
                   onTap: () => setState(() => _tabIndex = 1),
                 ),
+                if (_isAdmin)
+                  _NavPillItem(
+                    key: const Key('nav_panel'),
+                    icon: Icons.dashboard_rounded,
+                    label: 'Panel',
+                    selected: activeTab == 3,
+                    onTap: () => setState(() => _tabIndex = 3),
+                  ),
                 _NavPillItem(
                   key: const Key('nav_account'),
                   icon: Icons.person_rounded,
                   label: 'Cuenta',
-                  selected: _tabIndex == 2,
+                  selected: activeTab == 2,
                   onTap: () => setState(() => _tabIndex = 2),
                 ),
               ],
@@ -1333,6 +1929,22 @@ class _LibraryPageState extends State<LibraryPage> {
                     ],
                   ),
                 ),
+                if (_isAdmin) ...[
+                  const SizedBox(width: 8),
+                  OutlinedButton(
+                    onPressed: () => _runStoreAction(
+                      () => widget.store.importExternalBook(item),
+                      '"${item.title}" importado al catálogo local.',
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                    ),
+                    child: const Text('Importar'),
+                  ),
+                ],
               ],
             ),
           );
@@ -1871,12 +2483,14 @@ class _LoanSummaryCard extends StatelessWidget {
   final LibraryBook? book;
   final LibraryUser? borrower;
   final bool showBorrower;
+  final Widget? trailingActions;
 
   const _LoanSummaryCard({
     required this.loan,
     required this.book,
     required this.borrower,
     required this.showBorrower,
+    this.trailingActions,
   });
 
   @override
@@ -1888,57 +2502,120 @@ class _LoanSummaryCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: LibraryPalette.border),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: 52,
-            height: 74,
-            child: BookCoverArt(
-              title: book?.title ?? 'Libro #${loan.bookId}',
-              author: book?.author ?? '',
-              coverUrl: book?.coverUrl,
+          Row(
+            children: [
+              SizedBox(
+                width: 52,
+                height: 74,
+                child: BookCoverArt(
+                  title: book?.title ?? 'Libro #${loan.bookId}',
+                  author: book?.author ?? '',
+                  coverUrl: book?.coverUrl,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _LoanStatusChip(status: loan.status),
+                    const SizedBox(height: 6),
+                    Text(
+                      book?.title ?? 'Libro #${loan.bookId}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                        color: LibraryPalette.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      showBorrower && borrower != null
+                          ? '${borrower!.fullName} · ${borrower!.email}'
+                          : (book?.author ?? ''),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: LibraryPalette.textMuted,
+                      ),
+                    ),
+                    if (loan.dueAt != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'Entrega: ${_formatShortDate(loan.dueAt!)}',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: LibraryPalette.textMuted,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (trailingActions != null) ...[
+            const SizedBox(height: 12),
+            trailingActions!,
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _StatCard extends StatelessWidget {
+  final String label;
+  final String value;
+  final IconData icon;
+
+  const _StatCard({
+    required this.label,
+    required this.value,
+    required this.icon,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: LibraryPalette.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: LibraryPalette.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: const BoxDecoration(
+              color: LibraryPalette.softMint,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, size: 18, color: LibraryPalette.primaryDark),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            value,
+            style: const TextStyle(
+              fontSize: 24,
+              fontWeight: FontWeight.w800,
+              color: LibraryPalette.primaryDark,
             ),
           ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _LoanStatusChip(status: loan.status),
-                const SizedBox(height: 6),
-                Text(
-                  book?.title ?? 'Libro #${loan.bookId}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 15,
-                    color: LibraryPalette.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  showBorrower && borrower != null
-                      ? '${borrower!.fullName} · ${borrower!.email}'
-                      : (book?.author ?? ''),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    color: LibraryPalette.textMuted,
-                  ),
-                ),
-                if (loan.dueAt != null) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    'Entrega: ${_formatShortDate(loan.dueAt!)}',
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      color: LibraryPalette.textMuted,
-                    ),
-                  ),
-                ],
-              ],
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 12.5,
+              color: LibraryPalette.textMuted,
             ),
           ),
         ],
