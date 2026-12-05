@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:ui' as ui;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'package:digital_library/core/api.dart';
@@ -384,6 +387,7 @@ class _AuthPageState extends State<AuthPage> {
                         title: books[1].title,
                         author: books[1].author,
                         coverUrl: books[1].coverUrl,
+                        tight: true,
                       ),
                     ),
                   ),
@@ -401,6 +405,7 @@ class _AuthPageState extends State<AuthPage> {
                         title: books[2].title,
                         author: books[2].author,
                         coverUrl: books[2].coverUrl,
+                        tight: true,
                       ),
                     ),
                   ),
@@ -415,6 +420,7 @@ class _AuthPageState extends State<AuthPage> {
                       title: books[0].title,
                       author: books[0].author,
                       coverUrl: books[0].coverUrl,
+                      tight: true,
                     ),
                   ),
                 ),
@@ -893,155 +899,19 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   void _openAddBookSheet() {
-    final titleCtrl = TextEditingController();
-    final authorCtrl = TextEditingController();
-    final copiesCtrl = TextEditingController(text: '2');
-    final categoryCtrl = TextEditingController(text: 'General');
-    final coverCtrl = TextEditingController();
-    String? formError;
-
-    showModalBottomSheet<void>(
+    showModalBottomSheet<LibraryBook>(
       context: context,
       isScrollControlled: true,
       backgroundColor: LibraryPalette.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      builder: (sheetContext) {
-        return StatefulBuilder(
-          builder: (sheetContext, setSheetState) {
-            return SafeArea(
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  24,
-                  14,
-                  24,
-                  24 + MediaQuery.of(sheetContext).viewInsets.bottom,
-                ),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Center(
-                        child: Container(
-                          width: 42,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: LibraryPalette.border,
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 18),
-                      const Text(
-                        'Agregar libro al catálogo',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                          color: LibraryPalette.primaryDark,
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      if (formError != null) ...[
-                        _ErrorBanner(
-                          message: formError!,
-                          onDismiss: () =>
-                              setSheetState(() => formError = null),
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      TextField(
-                        key: const Key('add_book_title_field'),
-                        controller: titleCtrl,
-                        decoration: const InputDecoration(hintText: 'Título'),
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        key: const Key('add_book_author_field'),
-                        controller: authorCtrl,
-                        decoration: const InputDecoration(hintText: 'Autor'),
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              key: const Key('add_book_copies_field'),
-                              controller: copiesCtrl,
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(
-                                hintText: 'Copias',
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: TextField(
-                              controller: categoryCtrl,
-                              decoration: const InputDecoration(
-                                hintText: 'Categoría',
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: coverCtrl,
-                        decoration: const InputDecoration(
-                          hintText: 'URL de portada (opcional)',
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      FilledButton(
-                        key: const Key('submit_add_book_button'),
-                        onPressed: () {
-                          final parsedCopies = int.tryParse(
-                            copiesCtrl.text.trim(),
-                          );
-                          if (parsedCopies == null) {
-                            setSheetState(
-                              () => formError =
-                                  'Ingresa un número entero válido de copias.',
-                            );
-                            return;
-                          }
-                          try {
-                            final created = widget.store.addBook(
-                              title: titleCtrl.text,
-                              author: authorCtrl.text,
-                              copies: parsedCopies,
-                              coverUrl: coverCtrl.text,
-                              category: categoryCtrl.text.trim().isEmpty
-                                  ? 'General'
-                                  : categoryCtrl.text.trim(),
-                            );
-                            setState(() {});
-                            Navigator.of(sheetContext).pop();
-                            _showSuccess(
-                              '"${created.title}" agregado al catálogo.',
-                            );
-                          } on ApiException catch (e) {
-                            setSheetState(() => formError = e.message);
-                          }
-                        },
-                        child: const Text('Guardar libro'),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
-    ).whenComplete(() {
-      titleCtrl.dispose();
-      authorCtrl.dispose();
-      copiesCtrl.dispose();
-      categoryCtrl.dispose();
-      coverCtrl.dispose();
+      builder: (_) => _AddBookSheet(store: widget.store),
+    ).then((created) {
+      if (created != null && mounted) {
+        setState(() {});
+        _showSuccess('"${created.title}" agregado al catálogo.');
+      }
     });
   }
 
@@ -1888,6 +1758,7 @@ class _LibraryPageState extends State<LibraryPage> {
                     title: item.title,
                     author: item.author,
                     coverUrl: item.coverUrl,
+                    tight: true,
                   ),
                 ),
                 const SizedBox(width: 14),
@@ -2303,12 +2174,14 @@ class _EmptyStateCard extends StatelessWidget {
   }
 }
 
-/// Portada de libro con fallback estilizado en tonos verdes cuando no hay red.
-class BookCoverArt extends StatelessWidget {
+/// Portada de libro en estilo pasta dura 3D con detección automática de color
+/// a partir de la URL de la portada.
+class BookCoverArt extends StatefulWidget {
   final String title;
   final String author;
   final String? coverUrl;
   final bool compact;
+  final bool tight;
 
   const BookCoverArt({
     super.key,
@@ -2316,60 +2189,421 @@ class BookCoverArt extends StatelessWidget {
     required this.author,
     this.coverUrl,
     this.compact = false,
+    this.tight = false,
   });
 
   @override
+  State<BookCoverArt> createState() => _BookCoverArtState();
+}
+
+class _BookCoverArtState extends State<BookCoverArt> {
+  static final Map<String, Color> _colorCache = <String, Color>{};
+
+  Color? _detectedColor;
+  ImageStream? _imageStream;
+  ImageStreamListener? _imageListener;
+
+  @override
+  void initState() {
+    super.initState();
+    _resolveCoverColor();
+  }
+
+  @override
+  void didUpdateWidget(covariant BookCoverArt oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.coverUrl != widget.coverUrl) {
+      _detachListener();
+      _detectedColor = null;
+      _resolveCoverColor();
+    }
+  }
+
+  @override
+  void dispose() {
+    _detachListener();
+    super.dispose();
+  }
+
+  void _detachListener() {
+    if (_imageStream != null && _imageListener != null) {
+      _imageStream!.removeListener(_imageListener!);
+    }
+    _imageStream = null;
+    _imageListener = null;
+  }
+
+  void _resolveCoverColor() {
+    final url = widget.coverUrl?.trim();
+    if (url == null || url.isEmpty) return;
+
+    final cached = _colorCache[url];
+    if (cached != null) {
+      _detectedColor = cached;
+      return;
+    }
+
+    final stream = NetworkImage(url).resolve(ImageConfiguration.empty);
+    final listener = ImageStreamListener(
+      (ImageInfo info, bool _) {
+        _extractColorFromImage(url, info.image);
+      },
+      onError: (_, _) {
+        // Silencioso: usa el color de respaldo si la imagen no carga o en tests.
+      },
+    );
+    _imageStream = stream;
+    _imageListener = listener;
+    stream.addListener(listener);
+  }
+
+  Future<void> _extractColorFromImage(String url, ui.Image image) async {
+    try {
+      final byteData = await image.toByteData(
+        format: ui.ImageByteFormat.rawRgba,
+      );
+      if (byteData == null) return;
+
+      final bytes = byteData.buffer.asUint8List();
+      final pixelCount = bytes.length ~/ 4;
+      if (pixelCount == 0) return;
+
+      final step = (pixelCount ~/ 600).clamp(1, 64);
+      int sumR = 0, sumG = 0, sumB = 0, count = 0;
+      int fallbackR = 0, fallbackG = 0, fallbackB = 0, fallbackCount = 0;
+
+      for (int i = 0; i < pixelCount; i += step) {
+        final offset = i * 4;
+        final r = bytes[offset];
+        final g = bytes[offset + 1];
+        final b = bytes[offset + 2];
+        final a = bytes[offset + 3];
+        if (a < 180) continue;
+
+        fallbackR += r;
+        fallbackG += g;
+        fallbackB += b;
+        fallbackCount++;
+
+        final maxC = r > g ? (r > b ? r : b) : (g > b ? g : b);
+        final minC = r < g ? (r < b ? r : b) : (g < b ? g : b);
+        final saturation = maxC == 0 ? 0.0 : (maxC - minC) / maxC;
+        final luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0;
+
+        if (saturation > 0.14 && luminance > 0.12 && luminance < 0.88) {
+          sumR += r;
+          sumG += g;
+          sumB += b;
+          count++;
+        }
+      }
+
+      if (count == 0 && fallbackCount == 0) return;
+      final avgR = count > 0 ? (sumR ~/ count) : (fallbackR ~/ fallbackCount);
+      final avgG = count > 0 ? (sumG ~/ count) : (fallbackG ~/ fallbackCount);
+      final avgB = count > 0 ? (sumB ~/ count) : (fallbackB ~/ fallbackCount);
+
+      final raw = Color.fromARGB(255, avgR, avgG, avgB);
+      final hsl = HSLColor.fromColor(raw);
+      final tuned = hsl
+          .withSaturation((hsl.saturation * 1.1).clamp(0.24, 0.72))
+          .withLightness(hsl.lightness.clamp(0.32, 0.58))
+          .toColor();
+
+      _colorCache[url] = tuned;
+      if (mounted) {
+        setState(() => _detectedColor = tuned);
+      }
+    } catch (_) {
+      // Mantiene el color de respaldo si falla la lectura de píxeles.
+    }
+  }
+
+  Color _fallbackColor() {
+    final hash = widget.title.codeUnits.fold<int>(0, (acc, c) => acc + c);
+    return hash.isEven
+        ? LibraryPalette.primaryDark
+        : LibraryPalette.secondarySage;
+  }
+
+  Color _darken(Color color, double amount) {
+    final hsl = HSLColor.fromColor(color);
+    return hsl
+        .withLightness((hsl.lightness - amount).clamp(0.14, 0.75))
+        .toColor();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final baseColor = _detectedColor ?? _fallbackColor();
+    final spineColor = _darken(baseColor, 0.12);
+    final url = widget.coverUrl?.trim();
     final fallback = _FallbackBookCover(
-      title: title,
-      author: author,
-      compact: compact,
+      title: widget.title,
+      author: widget.author,
+      baseColor: baseColor,
+      compact: widget.compact,
+      tight: widget.tight,
     );
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(compact ? 8 : 14),
-      child: coverUrl == null || coverUrl!.trim().isEmpty
-          ? fallback
-          : Image.network(
-              coverUrl!,
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => fallback,
-              loadingBuilder: (context, child, loadingProgress) {
-                if (loadingProgress == null) return child;
-                return fallback;
-              },
+    if (widget.compact) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: url == null || url.isEmpty
+            ? fallback
+            : Image.network(
+                url,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => fallback,
+                loadingBuilder: (context, child, loadingProgress) {
+                  if (loadingProgress == null) return child;
+                  return fallback;
+                },
+              ),
+      );
+    }
+
+    final double pageHeight = widget.tight ? 10.0 : 15.0;
+    final double bottomLip = widget.tight ? 3.5 : 4.5;
+    final double spineWidth = widget.tight ? 7.0 : 12.0;
+    final double radius = widget.tight ? 9.0 : 14.0;
+    final double ribbonReserve = widget.tight ? 4.0 : 7.0;
+    final double artMargin = widget.tight ? 4.0 : 8.0;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: ribbonReserve),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          // Cuerpo trasero de pasta dura + lomo curvo
+          Positioned.fill(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 240),
+              decoration: BoxDecoration(
+                color: spineColor,
+                borderRadius: BorderRadius.only(
+                  topLeft: Radius.circular(radius),
+                  bottomLeft: Radius.circular(radius),
+                  topRight: Radius.circular(radius * 0.55),
+                  bottomRight: Radius.circular(radius * 0.55),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: spineColor.withValues(alpha: 0.24),
+                    blurRadius: 10,
+                    offset: const Offset(0, 5),
+                  ),
+                ],
+              ),
             ),
+          ),
+          // Bloque curvo de hojas en la parte inferior
+          Positioned(
+            left: spineWidth * 0.42,
+            right: 2.5,
+            bottom: bottomLip,
+            height: pageHeight,
+            child: Container(
+              decoration: BoxDecoration(
+                color: const Color(0xFFF5F1E7),
+                borderRadius: BorderRadius.horizontal(
+                  left: Radius.circular(pageHeight / 2),
+                  right: const Radius.circular(3),
+                ),
+                border: Border.all(
+                  color: const Color(0xFFE1D9CA),
+                  width: 0.7,
+                ),
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: const [
+                  Divider(
+                    height: 1,
+                    thickness: 0.6,
+                    indent: 8,
+                    endIndent: 4,
+                    color: Color(0xFFE4DDD0),
+                  ),
+                  Divider(
+                    height: 1,
+                    thickness: 0.6,
+                    indent: 8,
+                    endIndent: 4,
+                    color: Color(0xFFE4DDD0),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          // Portada frontal con color detectado y margen interior para la imagen
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: pageHeight + bottomLip - 1,
+            child: ClipRRect(
+              borderRadius: BorderRadius.only(
+                topLeft: Radius.circular(radius),
+                bottomLeft: Radius.circular(radius * 0.85),
+                topRight: Radius.circular(radius * 0.55),
+                bottomRight: Radius.circular(radius * 0.45),
+              ),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 240),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          baseColor,
+                          _darken(baseColor, 0.05),
+                        ],
+                      ),
+                    ),
+                  ),
+                  // Imagen de portada con margen interior y sin recortar
+                  Positioned(
+                    top: artMargin,
+                    bottom: artMargin,
+                    left: spineWidth + artMargin * 0.5,
+                    right: artMargin,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(
+                        widget.tight ? 4 : 6,
+                      ),
+                      child: url == null || url.isEmpty
+                          ? fallback
+                          : Image.network(
+                              url,
+                              fit: BoxFit.contain,
+                              errorBuilder: (_, _, _) => fallback,
+                              loadingBuilder:
+                                  (context, child, loadingProgress) {
+                                    if (loadingProgress == null) return child;
+                                    return fallback;
+                                  },
+                            ),
+                    ),
+                  ),
+                  // Pliegue / lomo izquierdo sobre la pasta dura
+                  Positioned(
+                    top: 0,
+                    bottom: 0,
+                    left: 0,
+                    width: spineWidth + 4,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.centerLeft,
+                            end: Alignment.centerRight,
+                            colors: [
+                              spineColor.withValues(alpha: 0.65),
+                              Colors.black.withValues(alpha: 0.16),
+                              Colors.white.withValues(alpha: 0.24),
+                              Colors.transparent,
+                            ],
+                            stops: const [0.0, 0.45, 0.68, 1.0],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          // Listón separador dorado saliendo de las páginas
+          if (!widget.tight)
+            Positioned(
+              right: 12,
+              bottom: -ribbonReserve,
+              child: const _BookmarkRibbon(width: 15, height: 24),
+            ),
+        ],
+      ),
     );
   }
+}
+
+class _BookmarkRibbon extends StatelessWidget {
+  final double width;
+  final double height;
+
+  const _BookmarkRibbon({required this.width, required this.height});
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: Size(width, height),
+      painter: const _BookmarkRibbonPainter(),
+    );
+  }
+}
+
+class _BookmarkRibbonPainter extends CustomPainter {
+  const _BookmarkRibbonPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..moveTo(0, 0)
+      ..lineTo(size.width, 0)
+      ..lineTo(size.width, size.height)
+      ..lineTo(size.width / 2, size.height - 5)
+      ..lineTo(0, size.height)
+      ..close();
+
+    final paint = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Color(0xFFF3C368), Color(0xFFDF9B37)],
+      ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
+
+    canvas.drawShadow(path, Colors.black.withValues(alpha: 0.18), 2, false);
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class _FallbackBookCover extends StatelessWidget {
   final String title;
   final String author;
+  final Color baseColor;
   final bool compact;
+  final bool tight;
 
   const _FallbackBookCover({
     required this.title,
     required this.author,
+    required this.baseColor,
     this.compact = false,
+    this.tight = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    final hash = title.codeUnits.fold<int>(0, (acc, c) => acc + c);
-    final useDark = hash.isEven;
+    final hsl = HSLColor.fromColor(baseColor);
+    final lighter = hsl
+        .withLightness((hsl.lightness + 0.08).clamp(0.2, 0.72))
+        .toColor();
 
     return Container(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: useDark
-              ? const [LibraryPalette.primaryDark, Color(0xFF2F6B54)]
-              : const [LibraryPalette.secondarySage, Color(0xFF5D8747)],
+          colors: [baseColor, lighter],
         ),
       ),
-      padding: EdgeInsets.all(compact ? 4 : 12),
+      padding: EdgeInsets.all(compact ? 4 : (tight ? 8 : 12)),
       child: compact
           ? const Center(
               child: Icon(
@@ -2378,50 +2612,189 @@ class _FallbackBookCover extends StatelessWidget {
                 size: 16,
               ),
             )
-          : LayoutBuilder(
-              builder: (context, constraints) {
-                final tight = constraints.maxHeight < 115;
-                return Padding(
-                  padding: EdgeInsets.all(tight ? 6 : 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        Icons.auto_stories_rounded,
-                        color: Colors.white70,
-                        size: tight ? 15 : 20,
-                      ),
-                      const Spacer(),
-                      Flexible(
-                        child: Text(
-                          title,
-                          maxLines: tight ? 2 : 3,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: tight ? 10.5 : 13,
-                            fontWeight: FontWeight.w800,
-                            height: 1.15,
-                          ),
-                        ),
-                      ),
-                      if (author.isNotEmpty && !tight) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          author,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 10,
-                          ),
-                        ),
-                      ],
-                    ],
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.auto_stories_rounded,
+                  color: Colors.white70,
+                  size: tight ? 15 : 20,
+                ),
+                const Spacer(),
+                Flexible(
+                  child: Text(
+                    title,
+                    maxLines: tight ? 2 : 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: tight ? 10.5 : 13,
+                      fontWeight: FontWeight.w800,
+                      height: 1.15,
+                    ),
                   ),
-                );
-              },
+                ),
+                if (author.isNotEmpty && !tight) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    author,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 10,
+                    ),
+                  ),
+                ],
+              ],
             ),
+    );
+  }
+}
+
+class _AddBookSheet extends StatefulWidget {
+  final MockLibraryStore store;
+
+  const _AddBookSheet({required this.store});
+
+  @override
+  State<_AddBookSheet> createState() => _AddBookSheetState();
+}
+
+class _AddBookSheetState extends State<_AddBookSheet> {
+  final TextEditingController _titleCtrl = TextEditingController();
+  final TextEditingController _authorCtrl = TextEditingController();
+  final TextEditingController _copiesCtrl = TextEditingController(text: '2');
+  final TextEditingController _categoryCtrl = TextEditingController(
+    text: 'General',
+  );
+  final TextEditingController _coverCtrl = TextEditingController();
+  String? _formError;
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _authorCtrl.dispose();
+    _copiesCtrl.dispose();
+    _categoryCtrl.dispose();
+    _coverCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final parsedCopies = int.tryParse(_copiesCtrl.text.trim());
+    if (parsedCopies == null) {
+      setState(
+        () => _formError = 'Ingresa un número entero válido de copias.',
+      );
+      return;
+    }
+    try {
+      final created = widget.store.addBook(
+        title: _titleCtrl.text,
+        author: _authorCtrl.text,
+        copies: parsedCopies,
+        coverUrl: _coverCtrl.text,
+        category: _categoryCtrl.text.trim().isEmpty
+            ? 'General'
+            : _categoryCtrl.text.trim(),
+      );
+      Navigator.of(context).pop(created);
+    } on ApiException catch (e) {
+      setState(() => _formError = e.message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          24,
+          14,
+          24,
+          24 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 42,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: LibraryPalette.border,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              const Text(
+                'Agregar libro al catálogo',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  color: LibraryPalette.primaryDark,
+                ),
+              ),
+              const SizedBox(height: 14),
+              if (_formError != null) ...[
+                _ErrorBanner(
+                  message: _formError!,
+                  onDismiss: () => setState(() => _formError = null),
+                ),
+                const SizedBox(height: 12),
+              ],
+              TextField(
+                key: const Key('add_book_title_field'),
+                controller: _titleCtrl,
+                decoration: const InputDecoration(hintText: 'Título'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                key: const Key('add_book_author_field'),
+                controller: _authorCtrl,
+                decoration: const InputDecoration(hintText: 'Autor'),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      key: const Key('add_book_copies_field'),
+                      controller: _copiesCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(hintText: 'Copias'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: _categoryCtrl,
+                      decoration: const InputDecoration(hintText: 'Categoría'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _coverCtrl,
+                decoration: const InputDecoration(
+                  hintText: 'URL de portada (opcional)',
+                ),
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                key: const Key('submit_add_book_button'),
+                onPressed: _submit,
+                child: const Text('Guardar libro'),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -2514,6 +2887,7 @@ class _LoanSummaryCard extends StatelessWidget {
                   title: book?.title ?? 'Libro #${loan.bookId}',
                   author: book?.author ?? '',
                   coverUrl: book?.coverUrl,
+                  tight: true,
                 ),
               ),
               const SizedBox(width: 14),
